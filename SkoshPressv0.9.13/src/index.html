@@ -35,6 +35,7 @@
   <script defer src="../lib/editor-recovery.js"></script>
   <script defer src="../lib/publication-layout.js"></script>
   <script defer src="../lib/page-objects.js"></script>
+  <script defer src="../lib/table-editor.js"></script>
   <script defer src="../lib/editor-stage.js"></script>
   <script defer src="../lib/project-workspace.js"></script>
   <script defer src="../lib/editor-images.js"></script>
@@ -754,6 +755,19 @@ Aa Bb 0123!?</textarea><p class="panel-hint">Curves export as TrueType quadratic
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   <dialog id="table-merge-dialog" class="utility-dialog" aria-labelledby="table-merge-title"><div class="utility-heading"><h2 id="table-merge-title">MERGE TABLE CELLS</h2><button type="button" id="table-merge-close" aria-label="Close merge editor">✕</button></div><p id="table-merge-help" class="panel-hint">Use one-based row and column numbers. Only the upper-left cell may contain text. A merge cannot cross from the header into the body.</p><div class="input-grid"><div><label for="merge-row">START ROW</label><input id="merge-row" type="number" min="1" value="1"></div><div><label for="merge-col">START COLUMN</label><input id="merge-col" type="number" min="1" value="1"></div><div><label for="merge-rows">ROWS TO SPAN</label><input id="merge-rows" type="number" min="1" value="1"></div><div><label for="merge-cols">COLUMNS TO SPAN</label><input id="merge-cols" type="number" min="1" value="2"></div></div><button id="table-merge-add" type="button" aria-describedby="table-merge-help">Merge cells</button><label for="table-merge-list">EXISTING MERGES</label><select id="table-merge-list" size="4"></select><button id="table-merge-remove" type="button">Split selected merge</button><p id="table-merge-status" role="status" aria-live="polite"></p></dialog>
-  <dialog id="table-dialog" class="utility-dialog" aria-labelledby="table-dialog-title"><div class="utility-heading"><h2 id="table-dialog-title">EDIT TABLE CELLS</h2><button id="table-cancel" type="button" aria-label="Cancel table edits">✕</button></div><label for="table-data">CELLS (TAB-SEPARATED)</label><p id="table-help" class="panel-hint">Paste cells from a spreadsheet, or enter one row per line with tabs between columns. Up to 100 rows and 20 columns.</p><textarea id="table-data" rows="10" aria-describedby="table-help"></textarea><div class="utility-actions"><button id="table-apply" type="button">Apply cells</button></div></dialog>
+  <dialog id="table-dialog" class="utility-dialog" aria-labelledby="table-dialog-title">
+    <div class="utility-heading"><h2 id="table-dialog-title">EDIT TABLE CELLS</h2><button id="table-cancel" type="button" aria-label="Cancel table edits">✕</button></div>
+    <p id="table-help" class="panel-hint">Click any cell to type. Paste a spreadsheet selection to fill multiple cells. Shift-click to select a range for merging. Add rows or columns after the selected cell.</p>
+    <p id="table-keyboard-help" class="sr-only">Tab and Shift Tab move between cells. Enter moves down; Shift Enter inserts a line break. Alt and arrow keys move in any direction. Alt Shift and arrow keys extend the selected range. Tab from the last cell to reach the actions. Changes are saved only when you apply them.</p>
+    <div id="table-selection" role="status" aria-live="polite"></div>
+    <div id="table-grid" class="table-grid-scroll"></div>
+    <div class="table-grid-actions" role="group" aria-label="Table structure">
+      <button id="table-add-row" type="button">Add row</button><button id="table-add-col" type="button">Add column</button>
+      <button id="table-delete-row" type="button">Delete row</button><button id="table-delete-col" type="button">Delete column</button>
+      <button id="table-grid-merge" type="button">Merge selected</button><button id="table-grid-split" type="button">Split cell</button>
+    </div>
+    <p id="table-status" role="status" aria-live="polite"></p>
+    <div class="utility-actions"><button id="table-apply" type="button">Apply cells</button><button id="table-dismiss" type="button">Cancel</button></div>
+  </dialog>
 </body>
 </html>

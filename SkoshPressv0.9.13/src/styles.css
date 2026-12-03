@@ -656,4 +656,22 @@ button:focus-visible {outline:3px solid #e8a000!important;outline-offset:3px}
 .history-tools{display:flex;align-items:center;gap:6px;padding-right:8px;border-right:1px solid var(--muted)}
 
 /* Publishing Objects */
-.baseline-grid{position:absolute;pointer-events:none;background-image:linear-gradient(to bottom,rgba(50,125,190,.24) 1px,transparent 1px);z-index:1}.frame-vector,.frame-table{width:100%;height:100%;overflow:hidden}.frame-table{background:#fff}.frame-vector{overflow:visible}.thumbnail-object{overflow:hidden}#shape-inspector button,#table-inspector button,#thread-inspector button{margin:3px 0;max-width:100%}#table-data{width:100%;box-sizing:border-box;font-family:monospace}
+.baseline-grid{position:absolute;pointer-events:none;background-image:linear-gradient(to bottom,rgba(50,125,190,.24) 1px,transparent 1px);z-index:1}.frame-vector,.frame-table{width:100%;height:100%;overflow:hidden}.frame-table{background:#fff}.frame-vector{overflow:visible}.thumbnail-object{overflow:hidden}#shape-inspector button,#table-inspector button,#thread-inspector button{margin:3px 0;max-width:100%}
+
+/* Table Editor */
+#table-dialog{width:min(980px,calc(100vw - 35px))}
+#table-selection{font-weight:800;margin:10px 0}
+.table-grid-scroll{overflow:auto;max-height:46vh;min-height:110px;border:2px solid var(--ink);padding:4px;scrollbar-gutter:stable}
+.table-edit-grid{border-collapse:separate;border-spacing:2px;min-width:100%;width:max-content;table-layout:fixed}
+.table-edit-grid th{background:var(--soft-2);min-width:34px;padding:6px;text-align:center;font-size:12px}
+.table-edit-grid thead th{position:sticky;top:0;z-index:2}
+.table-edit-grid tbody th{position:sticky;left:0;z-index:1}
+.table-edit-grid td{padding:3px;min-width:160px;border:1px solid var(--muted);vertical-align:top;background:var(--panel)}
+.table-edit-grid textarea{display:block;width:100%;min-width:150px;min-height:54px;resize:vertical;border:1px solid transparent;background:var(--panel);color:var(--ink);font:inherit;line-height:1.4;padding:6px;margin:0}
+.table-edit-grid .table-header-row textarea{font-weight:800}
+.table-edit-grid td.table-cell-selected{border:2px solid #3770e6;background:#3770e6;padding:2px}
+.table-edit-grid td.table-cell-merged textarea{min-height:65px}
+.table-edit-grid textarea:focus-visible{outline-offset:-2px!important}
+.table-grid-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#table-status{min-height:1.4em;margin:12px 0 0;overflow-wrap:anywhere}
+@media(forced-colors:active){.table-edit-grid td.table-cell-selected{border-color:Highlight;background:Highlight}}

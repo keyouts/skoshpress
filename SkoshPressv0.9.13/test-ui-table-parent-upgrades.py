@@ -17,7 +17,7 @@ with sync_playwright() as p:
         page.add_script_tag(content=(root/'src'/script).resolve().read_text())
     page.evaluate("""()=>{const m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';m.content="style-src 'self'; style-src-attr 'none'";document.head.append(m)}""")
     page.locator('#table-btn').click()
-    page.locator('#table-data').fill('Name\tYear\tPlace\nFamily\t\t\n\t\t')
+    page.locator('#table-cell-0-0').evaluate('''(el,text)=>{const data=new DataTransfer();data.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}''','Name\tYear\tPlace\nFamily\t\t\n\t\t')
     page.locator('#table-apply').click()
     page.locator('#table-merge-edit').click()
     page.locator('#merge-row').fill('2')

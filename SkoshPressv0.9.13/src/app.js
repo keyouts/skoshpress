@@ -568,10 +568,17 @@
     }
   }
   function editObject(fn,type){const f=selectedFrame();if(!f||selectionLocked()||(type&&f.type!==type))return;attempt(()=>mutate(()=>fn(f)));}
-  function openTable(){const f=selectedFrame();if(f?.type!=='table'||selectionLocked())return;$('#table-data').value=f.rows.map(row=>row.join('\t')).join('\n');$('#table-dialog').showModal();$('#table-data').focus();}
+  let tableEditor;
+  function openTable(){const f=selectedFrame();if(f?.type!=='table'||selectionLocked())return;tableEditor.open(f);}
   function bindPageObjectTools(){
     const change=(id,fn)=>$('#'+id).addEventListener('change',e=>fn(e.target));const click=(id,fn)=>$('#'+id).addEventListener('click',fn);
-    click('shape-btn',()=>addFrame('shape'));click('table-btn',()=>{addFrame('table');openTable();});click('table-edit',openTable);click('table-cancel',()=>$('#table-dialog').close());click('table-apply',()=>{try{const rows=Objects.parseTable($('#table-data').value);const f=selectedFrame();if(f?.type!=='table'||selectionLocked())return;Objects.tableGrid({...f,rows});mutate(()=>{f.rows=rows;});$('#table-dialog').close();}catch(error){showError(error);}});
+    tableEditor=window.SkoshTableEditor.create($('#table-dialog'),(target,draft)=>{
+      if(target===null){if(currentPage().frames.length>=300)throw Error('A page can hold at most 300 objects.');addFrame('table',draft);return;}
+      const f=selectedFrame();if(f?.type!=='table'||f.id!==target||selectionLocked())throw Error('The selected table is no longer editable.');
+      if(JSON.stringify(f.rows)===JSON.stringify(draft.rows)&&JSON.stringify(f.merges||[])===JSON.stringify(draft.merges))return;
+      mutate(()=>{f.rows=draft.rows;f.merges=draft.merges;});
+    });
+    click('shape-btn',()=>addFrame('shape'));click('table-btn',()=>{if(currentPage().frames.length>=300)return toast('A page can hold at most 300 objects.');tableEditor.open();});click('table-edit',openTable);
     change('table-header',el=>editObject(f=>{Objects.tableGrid({...f,header:el.checked});f.header=el.checked;},'table'));change('table-size',el=>editObject(f=>{f.tableSize=clamp(number(el.value,10),6,36);},'table'));
     for(const key of ['text','header','body','alternate','border'])change('table-'+key+'-color',el=>editObject(f=>{f.tableAppearance={...Objects.tableAppearance(f),[key]:el.value};},'table'));
     for(const [id,key,read] of [['table-banded','banded',el=>el.checked],['table-border-width','borderWidth',el=>clamp(number(el.value,.25),0,3)],['table-padding','padding',el=>clamp(number(el.value,.7),0,5)],['table-align','align',el=>el.value]])change(id,el=>editObject(f=>{f.tableAppearance={...Objects.tableAppearance(f),[key]:read(el)};},'table'));
@@ -665,7 +672,7 @@
     const geometry=kind==='text'?framePlacement(Math.max(30,paper.width-paper.margin*2),Math.min(48,paper.height-paper.margin*2)):framePlacement(Math.min(85,paper.width-paper.margin*2),Math.min(80,paper.height-paper.margin*2));
     if(kind==='text') f=textFrame('<p>Double-click to edit your text.</p>',geometry.x,geometry.y,geometry.w,geometry.h,'Text '+(currentPage().frames.filter(f=>f.type==='text').length+1));
     else if(kind==='shape')f={id:uid(),type:'shape',label:'Shape',shape:'rectangle',appearance:Objects.defaults(),...geometry};
-    else if(kind==='table')f={id:uid(),type:'table',label:'Table',rows:[['Column 1','Column 2'],['','']],header:true,tableSize:10,...geometry};
+    else if(kind==='table')f={id:uid(),type:'table',label:'Table',...window.SkoshTableEditor.blank(),...options,tableSize:10,...geometry};
     else f={id:uid(),type:'image',label:(options.name||'Image').slice(0,200),src:options.src,fit:'cover',alt:(options.alt||'').slice(0,500),decorative:!!options.decorative,...geometry};
     mutate(()=>{currentPage().frames.push(f);state.selected=f.id;});toast(kind==='text'?'Text frame added. Double-click to edit.':kind==='image'?'Image placed. Drag its label to move.':kind+' added. Edit its properties in the Object inspector.');
   }

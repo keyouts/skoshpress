@@ -27,7 +27,7 @@ with sync_playwright() as p:
     page.locator('#object-style-name').fill('Round')
     page.locator('#object-style-add').click()
     page.locator('#table-btn').click()
-    page.locator('#table-data').fill('Name\tYear\nExample\t1820')
+    page.locator('#table-cell-0-0').evaluate('''(el,text)=>{const data=new DataTransfer();data.setData('text/plain',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}''','Name\tYear\nExample\t1820')
     page.locator('#table-apply').click()
     assert page.locator('.frame-table th').count()==2
     assert page.locator('.frame-table td').count()==2

@@ -20,6 +20,7 @@ const RESOURCE_TYPES = Object.freeze({
   '/lib/editor-recovery.js':'text/javascript; charset=utf-8',
   '/lib/publication-layout.js':'text/javascript; charset=utf-8',
   '/lib/page-objects.js':'text/javascript; charset=utf-8',
+  '/lib/table-editor.js':'text/javascript; charset=utf-8',
   '/lib/editor-stage.js':'text/javascript; charset=utf-8',
   '/lib/preflight.js':'text/javascript; charset=utf-8',
   '/lib/booklet.js':'text/javascript; charset=utf-8',
