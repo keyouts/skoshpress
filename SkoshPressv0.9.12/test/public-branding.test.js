@@ -10,7 +10,7 @@ test('public application has a stable independent identity',()=>{
  const lock=JSON.parse(read('package-lock.json'));
  assert.equal(pkg.name,'skosh-press');
  assert.equal(pkg.productName,'Skosh Press');
- assert.equal(pkg.version,'0.9.11');
+ assert.equal(pkg.version,'0.9.12');
  assert.equal(pkg.license,'GPL-3.0-only');
  assert.equal(pkg.build.appId,'app.skoshpress.genealogy');
  assert.equal(pkg.build.nsis.shortcutName,'Skosh Press');
