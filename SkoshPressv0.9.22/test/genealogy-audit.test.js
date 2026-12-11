@@ -67,10 +67,10 @@ test('genealogy controls expose names, live import feedback and descriptive acti
 });
 test('code comments use two-word section headers',()=>{
  const extensions=new Set(['.js','.css','.html','.py']);
- const visit=directory=>fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?visit(path.join(directory,entry.name)):[path.join(directory,entry.name)]);
- for(const filename of visit(root)){
+ const {sourceFiles}=require('./source-files');
+ for(const filename of sourceFiles(root)){
   const relative=path.relative(root,filename);
-  if(relative.startsWith('assets/')||filename.endsWith('.bdic')||filename.endsWith('.ico'))continue;
+  if(relative.split(path.sep)[0]==='assets'||filename.endsWith('.bdic')||filename.endsWith('.ico'))continue;
   if(!extensions.has(path.extname(filename)) && !filename.endsWith('.md'))continue;
   const content=fs.readFileSync(filename,'utf8');
   if(!extensions.has(path.extname(filename)))continue;

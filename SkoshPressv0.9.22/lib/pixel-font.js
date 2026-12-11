@@ -9,13 +9,16 @@
   const COLS=8,ROWS=12,CHARS=Array.from({length:95},(_,i)=>String.fromCharCode(i+32));
 // Unicode Repertoire
 // Mapping Policy
-  const range=(start,end)=>Array.from({length:end-start+1},(_,i)=>String.fromCharCode(start+i)).filter(ch=>/[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/u.test(ch));
+  const range=(start,end)=>Array.from({length:end-start+1},(_,i)=>String.fromCharCode(start+i));
+  const ranges=(...pairs)=>pairs.flatMap(([start,end=start])=>range(start,end));
   const REPERTOIRE=Object.freeze([
-    ['Basic Latin',CHARS],['Latin-1 Supplement',Array.from({length:96},(_,i)=>String.fromCharCode(i+160))],
+    ['Basic Latin',CHARS],['Latin-1 Supplement',range(0xa0,0xff)],
     ['Latin Extended-A',range(0x100,0x17f)],['Latin Extended-B',range(0x180,0x24f)],
     ['Latin Extended Additional',range(0x1e00,0x1eff)],['Combining diacritics',range(0x300,0x36f)],
-    ['Greek and Coptic',range(0x370,0x3ff)],['Greek Extended',range(0x1f00,0x1fff)],['Cyrillic',range(0x400,0x52f)],
-    ['Editorial symbols',[...new Set([...range(0x2000,0x206f),...range(0x20a0,0x20cf),...range(0x2100,0x214f),...range(0x2190,0x21ff),...range(0x2200,0x22ff)])]],
+    ['Greek and Coptic',ranges([0x370,0x377],[0x37a,0x37f],[0x384,0x38a],[0x38c],[0x38e,0x3a1],[0x3a3,0x3ff])],
+    ['Greek Extended',ranges([0x1f00,0x1f15],[0x1f18,0x1f1d],[0x1f20,0x1f45],[0x1f48,0x1f4d],[0x1f50,0x1f57],[0x1f59],[0x1f5b],[0x1f5d],[0x1f5f,0x1f7d],[0x1f80,0x1fb4],[0x1fb6,0x1fc4],[0x1fc6,0x1fd3],[0x1fd6,0x1fdb],[0x1fdd,0x1fef],[0x1ff2,0x1ff4],[0x1ff6,0x1ffe])],
+    ['Cyrillic',range(0x400,0x52f)],
+    ['Editorial symbols',ranges([0x2000,0x200a],[0x2010,0x2027],[0x202f,0x205f],[0x20a0,0x20c1],[0x2100,0x214f],[0x2190,0x22ff])],
   ].map(([name,chars])=>Object.freeze([name,Object.freeze(chars)])));
   const EXTENDED_CHARS=Object.freeze(REPERTOIRE.slice(1).flatMap(group=>group[1]));
   const ALL_CHARS=Object.freeze([...CHARS,...EXTENDED_CHARS]);

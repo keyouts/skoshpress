@@ -8,9 +8,9 @@ const base=V.rectangle(150,200,350,500),mark=V.rectangle(250,200,60,70);
 const design=()=>({id:'font-workbench',name:'Workbench',kind:'vector',glyphs:{A:base,'Ω':base,'Ж':base,'\u0301':mark},advances:{},leftBearings:{},kerning:{},components:{},componentLinks:{},variants:{}});
 const lookup=(ch)=>ch==='\u0301'?mark:base;
 test('expanded BMP repertoire has unique characters and preserves legacy mappings',()=>{
- assert.equal(P.ALL_CHARS.length,2132);assert.equal(new Set(P.ALL_CHARS).size,P.ALL_CHARS.length);
- for(const ch of ['é','€','Ω','Ж','ắ','Ǧ','\u0301','→'])assert.ok(P.isSupportedChar(ch));
- assert.equal(P.isSupportedChar('😀'),false);assert.equal(P.isSupportedChar('\u202e'),false);
+ assert.equal(P.ALL_CHARS.length,2133);assert.equal(new Set(P.ALL_CHARS).size,P.ALL_CHARS.length);
+ for(const ch of ['é','€','Ω','Ж','ắ','Ǧ','\u0301','→','\u20c1'])assert.ok(P.isSupportedChar(ch));
+ assert.equal(P.isSupportedChar('😀'),false);assert.equal(P.isSupportedChar('\u202e'),false);assert.equal(P.isSupportedChar('\u20c2'),false);
  assert.deepEqual(W.search(design(),'U+03A9'),['Ω']);assert.deepEqual(W.search(design(),'','Greek and Coptic','authored'),['Ω']);
  assert.ok(validDesign(design()));
 });

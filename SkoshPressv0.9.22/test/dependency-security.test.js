@@ -15,7 +15,8 @@ function assertPin(name, version, filter = () => true, required = true) {
   for (const [key, entry] of matched) {
     assert.equal(entry.version, version, key);
     assert.equal(entry.dev, true, key);
-    assert.match(entry.integrity, /^sha512-/, key);
+    assert.equal(typeof entry.integrity, 'string', `${key}: missing lockfile integrity; regenerate the lockfile from the registry`);
+    assert.match(entry.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, `${key}: expected SHA-512 integrity`);
   }
 }
 

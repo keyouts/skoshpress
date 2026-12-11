@@ -5,9 +5,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
-function walk(folder){return fs.readdirSync(folder,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?walk(path.join(folder,entry.name)):[path.join(folder,entry.name)]);}
+const {sourceFiles}=require('./source-files');
 test('distributed source contains no Markdown documentation files',()=>{
-  const documents=walk(root).filter(file=>path.extname(file).toLowerCase()==='.md');
+  const documents=sourceFiles(root).filter(file=>path.extname(file).toLowerCase()==='.md');
   assert.deepEqual(documents,[]);
 });
 test('key accessibility controls retain distinct nonvisual names and valid references',()=>{

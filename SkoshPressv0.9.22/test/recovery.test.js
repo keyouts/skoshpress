@@ -6,6 +6,7 @@ const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 const {createRecoveryStore,recoveryPath}=require('../lib/recovery');
+const {createFileSymlink}=require('./symlink-fixture');
 function example(){return {format:'skosh-press-1',name:'Unsent edits',paper:{width:148,height:210,margin:16,preset:'a5'},pages:[{id:'page',frames:[{id:'frame',type:'text',label:'Paragraph',html:'<p>Still typing</p>',x:15,y:20,w:100,h:80,style:{font:'Georgia',fontSize:12,leading:1.45}}]}],fonts:[],stories:{}};}
 async function temporary(fn){const folder=await fs.mkdtemp(path.join(os.tmpdir(),'skosh-recovery-'));try{await fn(folder);}finally{await fs.rm(folder,{recursive:true,force:true});}}
 test('captures editable documents and restores them without altering the source',()=>temporary(async folder=>{
@@ -19,14 +20,18 @@ test('captures editable documents and restores them without altering the source'
  assert.equal((await store.read()).document.pages[0].frames[0].html,'<p>Still typing</p>');
  await store.clear();assert.equal(await store.read(),null);
 }));
-test('rejects malformed, oversized, and symlinked recovery files',()=>temporary(async folder=>{
+test('rejects malformed recovery files',()=>temporary(async folder=>{
  const store=createRecoveryStore(folder);await fs.mkdir(path.dirname(store.path),{recursive:true});
  await fs.writeFile(store.path,'{}');await assert.rejects(store.read(),/valid regular file/);
  await fs.writeFile(store.path,JSON.stringify({schema:1,savedAt:Date.now(),sourceName:'file',document:{pages:[]}}));
  await assert.rejects(store.read(),/invalid/);
- await fs.rm(store.path);
+}));
+test('rejects symlinked recovery files',t=>temporary(async folder=>{
+ const store=createRecoveryStore(folder);await fs.mkdir(path.dirname(store.path),{recursive:true});
  const target=path.join(folder,'outside.json');await fs.writeFile(target,JSON.stringify(example()));
- await fs.symlink(target,store.path);await assert.rejects(store.read(),/valid regular file/);
+ if(!await createFileSymlink(t,target,store.path))return;
+ await assert.rejects(store.read(),/valid regular file/);
+ assert.equal(await fs.readFile(target,'utf8'),JSON.stringify(example()));
 }));
 test('clearing invalidates pending writes without changing other files',()=>temporary(async folder=>{
  const store=createRecoveryStore(folder);const doc=example();

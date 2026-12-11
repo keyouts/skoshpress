@@ -4,6 +4,7 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const Compact=require('../lib/compact-project');
 const {normalizeProject}=require('../lib/projects');
 const {createAssetLibrary}=require('../lib/asset-library');
+const {createFileSymlink}=require('./symlink-fixture');
 const {create,capture,restore}=require('../lib/editor-history');
 const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=';
 const fixture=(count=4,src=image)=>({format:'skosh-press-1',name:'Archive',paper:{width:148,height:210,margin:16},pages:Array.from({length:count},(_,i)=>({id:'p'+i,frames:[{id:'f'+i,type:'image',label:'Portrait',src,x:1,y:1,w:20,h:20,alt:'Caption '+i}]}))});
@@ -31,11 +32,17 @@ test('persistent asset library deduplicates and validates data, and deletion nev
     await restarted.remove(first.id);assert.deepEqual(await restarted.list(),[]);assert.equal(doc.pages[0].frames[0].src,image);
   }finally{await fs.rm(folder,{recursive:true,force:true});}
 });
-test('asset storage rejects symlinked files and corrupted identifiers',async()=>{
+test('asset storage rejects symlinked files',async t=>{
   const folder=await fs.mkdtemp(path.join(os.tmpdir(),'skosh-assets-'));
-  try{const other=path.join(folder,'other'),file=path.join(folder,'reusable-assets.json');await fs.writeFile(other,'[]');await fs.symlink(other,file,'file');
-    await assert.rejects(createAssetLibrary(folder).list(),/regular file/);assert.equal(await fs.readFile(other,'utf8'),'[]');await fs.unlink(file);
-    await fs.writeFile(file,JSON.stringify([{kind:'image',name:'Portrait',src:image,id:'wrong'}]));await assert.rejects(createAssetLibrary(folder).list(),/identifier/);
+  try{const other=path.join(folder,'other'),file=path.join(folder,'reusable-assets.json');await fs.writeFile(other,'[]');
+    if(!await createFileSymlink(t,other,file))return;
+    await assert.rejects(createAssetLibrary(folder).list(),/regular file/);assert.equal(await fs.readFile(other,'utf8'),'[]');
+  }finally{await fs.rm(folder,{recursive:true,force:true});}
+});
+test('asset storage rejects corrupted identifiers',async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'skosh-assets-'));
+  try{const file=path.join(folder,'reusable-assets.json');await fs.writeFile(file,JSON.stringify([{kind:'image',name:'Portrait',src:image,id:'wrong'}]));
+    await assert.rejects(createAssetLibrary(folder).list(),/identifier/);
   }finally{await fs.rm(folder,{recursive:true,force:true});}
 });
 test('incremental history shares repeated artwork and changed frames within a tight budget',()=>{
