@@ -1,0 +1,41 @@
+/* Interface Motion */
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) {
+    --interface-ease: cubic-bezier(.22, .78, .24, 1);
+    --press-ease: var(--interface-ease);
+  }
+  :root:not([data-reduced-motion="true"]) button:not(:disabled) {
+    transition: transform 150ms var(--interface-ease), box-shadow 150ms var(--interface-ease), background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+  :root:not([data-reduced-motion="true"]) button:not(:disabled).tactile-click {
+    animation: interface-press 150ms var(--interface-ease) backwards;
+  }
+  :root:not([data-reduced-motion="true"]) :is(#settings-dialog,.utility-dialog)[open] {
+    animation: interface-dialog 220ms var(--interface-ease) backwards;
+  }
+  :root:not([data-reduced-motion="true"]) dialog[open]::backdrop {
+    animation: interface-fade 180ms ease-out backwards;
+  }
+  :root:not([data-reduced-motion="true"]) .ribbon-panel:not([hidden]),
+  :root:not([data-reduced-motion="true"]) .project-more[open] > .project-more-menu,
+  :root:not([data-reduced-motion="true"]) #composition-library-panel[open] > :not(summary) {
+    animation: interface-fade 150ms ease-out backwards;
+  }
+  :root:not([data-reduced-motion="true"]) .toast:not([hidden]) {
+    animation: interface-fade 180ms ease-out backwards;
+  }
+}
+@keyframes interface-press { from { transform: translate(2px, 2px); } to { transform: translate(0, 0); } }
+@keyframes interface-dialog { from { opacity: .65; translate: 0 5px; } to { opacity: 1; translate: 0 0; } }
+@keyframes interface-fade { from { opacity: .65; } to { opacity: 1; } }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) :is(#collage-panel,#quick-style-panel,#table-inspector > details)[open] > :not(summary),
+  :root:not([data-reduced-motion="true"]) #publication-proof-page > .lab-proof-sheet {animation:interface-fade 150ms ease-out backwards}
+}
+
+/* Keyboard Focus */
+@media screen {
+  button:focus-visible { transition: none; }
+  button:focus-visible:not(:active) { transform: none; }
+}
