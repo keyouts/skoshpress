@@ -22,6 +22,7 @@ function assertPin(name, version, filter = () => true, required = true) {
 
 test('reviewed dependency overrides and lockfile agree', () => {
   assert.deepEqual(pkg.overrides, {
+    'semver@^7.0.0': '7.8.6',
     'fast-uri': '3.1.9',
     '@electron/get': { undici: '7.30.1' },
     'node-gyp': { undici: '6.29.1' },
@@ -38,6 +39,7 @@ test('reviewed dependency overrides and lockfile agree', () => {
   });
   assert.deepEqual(lock.packages[''].devDependencies, pkg.devDependencies);
   if (lock.packages[''].overrides) assert.deepEqual(lock.packages[''].overrides, pkg.overrides);
+  assertPin('semver', '7.8.6', entry => major(entry) === 7);
   assertPin('fast-uri', '3.1.9');
   assertPin('undici', '7.30.1', entry => major(entry) === 7);
   assertPin('undici', '6.29.1', entry => major(entry) === 6, false);

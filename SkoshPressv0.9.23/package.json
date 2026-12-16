@@ -1,7 +1,7 @@
 {
   "name": "skosh-press",
   "productName": "Skosh Press",
-  "version": "0.9.22",
+  "version": "0.9.23",
   "description": "A publishing application.",
   "main": "main.js",
   "type": "commonjs",
@@ -87,6 +87,7 @@
   },
   "author": "KeyOuts",
   "overrides": {
+    "semver@^7.0.0": "7.8.6",
     "fast-uri": "3.1.9",
     "@electron/get": {
       "undici": "7.30.1"

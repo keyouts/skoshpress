@@ -114,11 +114,18 @@
     nodes.splice(segment+1,0,inserted);
     return updated;
   }
-  function traceBitmap(bitmap,width,height){
-    if(!(bitmap instanceof Uint8Array)||!Number.isInteger(width)||!Number.isInteger(height)||width<10||height<10||width>350||height>350||bitmap.length!==width*height)throw new Error('Invalid tracing template.');
-    const active=(x,y)=>x>=0&&x<width&&y>=0&&y<height&&bitmap[y*width+x]>0;
+  function traceBitmap(bitmap,width,height,ink=null){
+    // Ink Masks
+    if(ink && ![1.5,2.5,4].includes(ink.detail))throw new Error('Invalid brush detail.');
+    const limit=ink?1600:350;
+    const tooComplex=()=>{throw new Error('Too many points. Try fewer points or draw a shorter stroke.');};
+    if(!(bitmap instanceof Uint8Array)||!Number.isInteger(width)||!Number.isInteger(height)||width<10||height<10||width>limit||height>limit||bitmap.length!==width*height)throw new Error('Invalid tracing template.');
+    const mirror=ink?.mirror===true;
+    const active=(x,y)=>x>=0&&x<width&&y>=0&&y<height&&
+      (bitmap[y*width+x]>0||(mirror&&bitmap[y*width+width-1-x]>0));
     const edges=[],heads=new Map();
     function edge(x,y,nx,ny,dir){
+      if(ink&&edges.length>=80000)tooComplex();
       const e={x,y,nx,ny,dir,used:false},index=edges.length;edges.push(e);
       const key=`${x},${y}`;if(!heads.has(key))heads.set(key,[]);heads.get(key).push(index);
     }
@@ -129,7 +136,7 @@
       if(!active(x,y+1))edge(x+1,y+1,x,y+1,2);
       if(!active(x-1,y))edge(x,y+1,x,y,3);
     }
-    function simplify(points,tolerance){
+    function simplify(points,tolerance,open=false){
       if(points.length<4)return points;
       const distance=(p,a,b)=>{
         const dx=b[0]-a[0],dy=b[1]-a[1],len=dx*dx+dy*dy;
@@ -138,12 +145,24 @@
         return Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t);
       };
       let split=0,far=0;for(let i=1;i<points.length;i++){const d=Math.hypot(points[i][0]-points[0][0],points[i][1]-points[0][1]);if(d>far){far=d;split=i;}}
+      if(open)split=points.length-1;
       const indices=new Set([0,split]);
-      function walk(a,b){let max=tolerance,at=-1;for(let i=a+1;i<b;i++){const d=distance(points[i],points[a],points[b]);if(d>max){max=d;at=i;}}if(at>=0){indices.add(at);walk(a,at);walk(at,b);}}
-      walk(0,split);
-      const list=points.concat([points[0]]);
-      function walkWrap(a,b){let max=tolerance,at=-1;for(let i=a+1;i<b;i++){const d=distance(list[i],list[a],list[b]);if(d>max){max=d;at=i;}}if(at>=0){indices.add(at);walkWrap(a,at);walkWrap(at,b);}}
-      walkWrap(split,points.length);
+      // Curve Reduction
+      const list=open?points:points.concat([points[0]]);
+      const pending=[[0,split]];
+      if(!open)pending.push([split,points.length]);
+      while(pending.length){
+        const [a,b]=pending.pop();
+        let max=tolerance,at=-1;
+        for(let i=a+1;i<b;i++){
+          const d=distance(list[i],list[a],list[b]);
+          if(d>max){max=d;at=i;}
+        }
+        if(at<0)continue;
+        indices.add(at);
+        if(ink&&indices.size>MAX_NODES)tooComplex();
+        pending.push([a,at],[at,b]);
+      }
       return [...indices].sort((a,b)=>a-b).map(i=>points[i]);
     }
     const contours=[];
@@ -156,6 +175,45 @@
         const choices=(heads.get(`${current.nx},${current.ny}`)||[]).map(i=>edges[i]).filter(e=>!e.used);
         choices.sort((a,b)=>{const rank=e=>{const turn=(e.dir-current.dir+4)%4;return [1,0,3,2].indexOf(turn);};return rank(a)-rank(b);});
         current=choices[0];
+      }
+      if(ink){
+        if(ring.length<8)continue;
+        // Mirror Seam
+        const axis=width/2;
+        if(mirror&&!ring.some(p=>p[0]<axis))continue;
+        const start=mirror?ring.findIndex((p,i)=>p[0]===axis&&ring[(i+1)%ring.length][0]<axis):-1;
+        const joined=start>=0;
+        if(contours.length+(mirror&&!joined?2:1)>MAX_CONTOURS)tooComplex();
+        let source=ring;
+        if(joined){
+          source=[ring[start]];
+          for(let i=1;i<ring.length;i++){
+            const p=ring[(start+i)%ring.length];
+            source.push(p);
+            if(p[0]===axis)break;
+          }
+        }
+        // Stroke Detail
+        let points=simplify(source,ink.detail,joined);
+        if(points.length<5)points=simplify(source,1,joined);
+        if(points.length<3)points=simplify(source,.5,joined);
+        if(joined)points=points.concat(points.slice(1,-1).reverse().map(([x,y])=>[width-x,y]));
+        if(points.length<3||points.length>MAX_NODES)tooComplex();
+        const offsetX=(width-760)/2,offsetY=(height-960)/2;
+        contours.push(points.map(([px,py],i)=>{
+          const [ax,ay]=points[(i+points.length-1)%points.length], [bx,by]=points[(i+1)%points.length];
+          const x=px-offsetX,y=py-offsetY;
+          const left=Math.hypot(px-ax,py-ay),right=Math.hypot(bx-px,by-py);
+          const ux=(px-ax)/left,uy=(py-ay)/left,vx=(bx-px)/right,vy=(by-py)/right;
+          if(ux*vx+uy*vy<.28)return anchor(x,y);
+          // Tangent Handles
+          const h=Math.hypot(bx-ax,by-ay)*3;
+          if(!h||!left||!right)return anchor(x,y);
+          const dx=(bx-ax)/h,dy=(by-ay)/h;
+          return anchor(x,y,x-left*dx,y-left*dy,x+right*dx,y+right*dy);
+        }));
+        if(mirror&&!joined)contours.push(flip([contours.at(-1)])[0]);
+        continue;
       }
       if(ring.length<12)continue;
       let nodes=simplify(ring,3.2);
@@ -173,6 +231,7 @@
       contours.push(contour);
       if(contours.length>=MAX_CONTOURS)break;
     }
+    if(ink&&!valid(contours))tooComplex();
     return valid(contours)?contours:[];
   }
   function rectangle(x=135,y=180,w=490,h=565){

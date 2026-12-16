@@ -2029,9 +2029,11 @@
     const Word=window.SkoshTypeWorkspace,wordBoard=$('#studio-word-canvas'),GlyphTools=window.SkoshGlyphTools;
     const Outline=window.SkoshOutlineOperations,FontVariations=window.SkoshFontVariations;
     const Components=window.SkoshGlyphComponents,Integrity=window.SkoshFontIntegrity,Spacing=window.SkoshSpacingStudio,Master=window.SkoshMasterCompatibility,Specimen=window.SkoshTypeSpecimen;
+    const Ink=window.SkoshLetteringInk;
+    let paintTool='edit',stroke=null;
     let wordDrag=null,wordSelectionIndex=0;
     const SVGNS='http://www.w3.org/2000/svg';
-    let draft=null,currentChar='A',activeStyle='Regular',activeKind='base',activeSequence='',activeAlt=0,selection=null,drag=null,drawMode=false,drawPoints=[],lastTTF=null;
+    let draft=null,currentChar='A',activeStyle='Regular',activeKind='base',activeSequence='',activeAlt=0,selection=null,drawMode=false,drawPoints=[];
     const starterCache=new Map(),history=[],redoHistory=[];
     const Workbench=window.SkoshTypeWorkbench,GeneratedCheck=window.SkoshGeneratedFontCheck;
     let glyphPage=0,visibleGlyphs=[];
@@ -2075,8 +2077,8 @@
       const stored=(style==='Regular'?draft.glyphs:draft.variants?.[style]?.glyphs)?.[ch]??draft.glyphs[ch];
       return stored??(draft.componentLinks?.[ch]?.length?[]:template(ch));
     }
-    function composed(ch,style=activeStyle){
-      const base=Components.resolve(glyphFor(ch,style),draft.components||{},draft.componentLinks?.[ch]||[],false);
+    function composed(ch,style=activeStyle,outline=glyphFor(ch,style)){
+      const base=Components.resolve(outline,draft.components||{},draft.componentLinks?.[ch]||[],false);
       return Spacing.resolveSpacing(base,draft,ch).glyph;
     }
     function refreshVariationControls(){
@@ -2087,6 +2089,17 @@
     }
     function markSpecimenStale(){
       specimenDraftDirty=true;
+      if(integrityReport){
+        integrityReport=null;
+        $('#studio-integrity-summary').textContent='Design changed. Run the integrity check again.';
+        $('#studio-integrity-counts').textContent='';
+        $('#studio-integrity-results').replaceChildren();
+      }
+      if($('#studio-specimen-render').disabled){
+        specimenSerial++;
+        $('#studio-specimen-render').disabled=false;
+        $('#studio-specimen-status').textContent='Design changed during preview. Refresh the proof.';
+      }
       if(specimenFont)$('#studio-specimen-status').textContent='Font design or spacing changed. Refresh compiled-font proof to reflect current edits.';
     }
     function markMasterReviewStale(){
@@ -2284,13 +2297,37 @@
       charPicker.value=currentChar;selection=null;drawPoints=[];drawMode=false;
       refreshMetrics();renderEditor();
     }
+    // Glyph Transactions
+    function snapshotGlyph(target){
+      const face=activeStyle==='Regular'?draft:draft.variants[activeStyle];
+      const inherited=target.startsWith('b')&&!Object.hasOwn(face?.glyphs??{},target.slice(1));
+      return {key:target,inherited,missingFace:!face,glyph:inherited?null:VectorFont.copy(glyphAt(target))};
+    }
+    function restoreGlyph(entry){
+      if(!entry.inherited)storeGlyph(entry.key,entry.glyph);
+      else{
+        const face=activeStyle==='Regular'?draft:draft.variants[activeStyle];
+        if(face)delete face.glyphs[entry.key.slice(1)];
+        if(entry.missingFace&&activeStyle!=='Regular'&&face&&!Object.keys(face.glyphs).length)delete draft.variants[activeStyle];
+      }
+      markMasterReviewStale();focusGlyph(entry.key);
+    }
     function edit(change){
       if(!draft)return false;
-      const target=key(),previous=VectorFont.copy(current()),next=VectorFont.copy(previous);
-      try{change(next);if(!VectorFont.valid(next))throw new Error('This letter has reached its contour or anchor limit.');}
-      catch(error){$('#studio-status').textContent=error.message||'Could not change this outline.';return false;}
-      history.push({key:target,glyph:previous});if(history.length>40)history.shift();redoHistory.length=0;
-      storeGlyph(target,next);markMasterReviewStale();lastTTF=null;renderEditor();return true;
+      if(busy()){$('#studio-status').textContent='Finish or cancel the current gesture first.';return false;}
+      const target=key(),previous=snapshotGlyph(target),next=VectorFont.copy(current());
+      try{
+        change(next);
+        if(!VectorFont.valid(next))throw new Error('This letter has reached its contour, coordinate or anchor limit.');
+        if(activeKind==='base'&&draft.componentLinks?.[currentChar]?.length)
+          Components.resolve(next,draft.components,draft.componentLinks[currentChar],true);
+      }catch(error){
+        $('#studio-status').textContent=error.message||'Could not change this outline.';
+        return false;
+      }
+      if(!previous.inherited&&JSON.stringify(next)===JSON.stringify(previous.glyph))return true;
+      history.push(previous);if(history.length>40)history.shift();redoHistory.length=0;
+      storeGlyph(target,next);markMasterReviewStale();renderEditor();return true;
     }
     function renderGlyphWorkbench(){
       if(!draft||!$('#studio-workbench-panel').open)return;
@@ -2317,7 +2354,7 @@
     }
     function applyPatches(patches,side){
       for(const p of patches){const dest=p.field==='variants'?draft.variants[p.face].glyphs:(draft[p.field]??={});if(p[side]===undefined)delete dest[p.k];else dest[p.k]=clone(p[side]);}
-      lastTTF=null;markMasterReviewStale();refreshMetrics();refreshKerningList();renderEditor();
+      markMasterReviewStale();refreshMetrics();refreshKerningList();renderEditor();
     }
     function commitWorkbench(next,message){
       validatePlacements(next);
@@ -2398,16 +2435,18 @@
       draft.spacing??=0;draft.advances??={};draft.kerning??={};draft.leftBearings??={};draft.kerningClasses??={left:{},right:{}};draft.classKerning??={};draft.ligatures??={};draft.alternates??={};draft.variants??={};draft.components??={};draft.componentLinks??={};
       $('#studio-word').value=Word.cleanWord(draft.previewWord??'AVATAR')||'AVATAR';
       draft.previewWord=$('#studio-word').value;
-      currentChar='A';activeStyle='Regular';activeKind='base';activeSequence='';activeAlt=0;wordSelectionIndex=Word.cleanWord($('#studio-word').value).indexOf('A');if(wordSelectionIndex<0)wordSelectionIndex=null;charPicker.value=currentChar;selection=null;drawMode=false;drawPoints=[];history.length=0;redoHistory.length=0;lastTTF=null;
+      resetViewTools();view={x:0,y:0,z:1};$('#letter-view').open=false;
+      group=[];groupSource=null;
+      scopeTarget='';paintTool='edit';currentChar='A';activeStyle='Regular';activeKind='base';activeSequence='';activeAlt=0;wordSelectionIndex=Word.cleanWord($('#studio-word').value).indexOf('A');if(wordSelectionIndex<0)wordSelectionIndex=null;charPicker.value=currentChar;selection=null;drawMode=false;drawPoints=[];history.length=0;redoHistory.length=0;
       $('#studio-name').value=draft.name;
-      $('#studio-status').textContent=stored?.kind!=='vector'&&stored?'Legacy pixel design converted to editable vector outlines. Save to keep the conversion.':'Drag points and handles, or choose Draw path to create a new outline.';
+      $('#studio-status').textContent=stored?.kind!=='vector'&&stored?'Legacy pixel design converted to editable vector outlines. Save to keep the conversion.':'Choose Brush to draw freehand, or Edit points to refine curves.';
       masterReport=null;reviewedIndex=-1;$('#studio-master-issues').replaceChildren();
       $('#studio-master-summary').textContent='Create a Bold master, then check compatibility.';
       $('#studio-master-word-status').textContent='';const proof=$('#studio-master-word-canvas');proof.getContext('2d').clearRect(0,0,proof.width,proof.height);
       $('#studio-batch-chars').value='';glyphPage=0;
       refreshDesignPicker();refreshMetrics();refreshKerningList();refreshFeatureLists();refreshVariationControls();renderEditor();
       integrityReport=null;$('#studio-integrity-summary').textContent='';$('#studio-integrity-counts').textContent='';$('#studio-integrity-results').replaceChildren();
-      specimenDraftDirty=true;specimenSerial++;if(specimenFont){document.fonts.delete(specimenFont);specimenFont=null;}specimenFace=null;
+      $('#studio-specimen-render').disabled=false;specimenDraftDirty=true;specimenSerial++;if(specimenFont){document.fonts.delete(specimenFont);specimenFont=null;}specimenFace=null;
       $('#studio-specimen-preset').value='lorem';$('#studio-specimen-text').value=Specimen.PRESETS.lorem;$('#studio-specimen-status').textContent='Select a sample and refresh to proof its compiled font.';$('#studio-specimen-coverage').textContent='';
     }
     function refreshMetrics(){
@@ -2511,7 +2550,32 @@
       for(const id of ['studio-boolean-union','studio-boolean-subtract','studio-boolean-intersect'])$('#'+id).disabled=glyph.length<2;
     }
     function renderEditor(){
+      stopInk();stopSculpt();
+      if(canvasAction){
+        const id=canvasAction.id;canvasAction=null;
+        if(board.hasPointerCapture(id))board.releasePointerCapture(id);
+      }
       board.replaceChildren();const glyph=current();
+      if(selection&&!glyph[selection.ci]?.[selection.ni])selection=null;
+      if(groupSource!==glyph||selection||!canLasso()){group=[];groupSource=null;}
+      if(!canLasso())lassoToggle.checked=false;
+      $('#lasso-option').hidden=$('#lasso-help').hidden=!canLasso();
+      const painting=paintTool!=='edit';
+      board.classList.toggle('inking',painting);
+      $('#point-options').hidden=painting;
+      $('#ink-taper').hidden=paintTool!=='brush';
+      const mirror=$('#studio-mirror').checked&&(drawMode||painting);
+      $('#ink-options').hidden=!painting||paintTool==='sculpt';
+      $('#sculpt-options').hidden=paintTool!=='sculpt';
+      board.setAttribute('aria-describedby','studio-vector-help studio-anchor-description');
+      board.setAttribute('aria-keyshortcuts','Enter ArrowLeft ArrowRight ArrowUp ArrowDown');
+      for(const tool of ['edit','brush','eraser','sculpt'])$('#studio-'+tool).setAttribute('aria-pressed',String(tool===paintTool));
+      $('#ink-count').textContent=group.length?group.length+' selected':glyph.reduce((n,c)=>n+c.length,0)+' points';
+      $('#studio-vector-help').hidden=painting||group.length>0;
+      $('#group-guide').hidden=!group.length;
+      $('#anchor-actions').hidden=!canLasso()||!selection;
+      $('#studio-finish').hidden=!drawMode;
+      inkHint.textContent=paintTool==='eraser'?'Drag to erase. This retraces all editable outlines in this letter. Linked components stay separate.':'Drag to draw or tap for a dot. Clear letter starts a blank glyph. Switch to Edit points to refine strokes.';
       refreshOutlineSelectors(glyph);refreshFeatureLists();refreshVariationControls();refreshComponents();renderGlyphWorkbench();
       node('rect',{x:0,y:0,width:760,height:960,fill:'#faf9f5'});
       if($('#studio-grid-visible').checked){
@@ -2523,10 +2587,10 @@
       if(advance<=760)node('line',{x1:advance,y1:0,x2:advance,y2:960,class:'vector-advance-guide'});
       for(const [y,label] of [[120,'CAP'],[430,'X-HEIGHT'],[800,'BASELINE']]){
         node('line',{x1:0,y1:y,x2:760,y2:y,class:'vector-guide'});
-        const text=node('text',{x:10,y:y-10,class:'vector-guide-label'});text.textContent=label;
+        const text=node('text',{x:10,y:y-10,class:'vector-guide-label','aria-hidden':'true'});text.textContent=label;
       }
       if($('#studio-reference').checked){
-        const guide=node('text',{x:380,y:800,'text-anchor':'middle',class:'vector-trace-label'});guide.textContent=activeKind==='ligature'?activeSequence:currentChar;
+        const guide=node('text',{x:380,y:800,'text-anchor':'middle',class:'vector-trace-label','aria-hidden':'true'});guide.textContent=activeKind==='ligature'?activeSequence:currentChar;
       }
       const shape=VectorFont.path(glyph);
       if(shape)node('path',{d:shape,class:'vector-outline'});
@@ -2535,30 +2599,43 @@
         const linkedPath=VectorFont.path(attached);
         if(linkedPath)node('path',{d:linkedPath,class:'vector-outline',fill:'#5575a8',opacity:.62,'pointer-events':'none'});
       }
-      glyph.forEach((contour,ci)=>{
+      if(!painting)glyph.forEach((contour,ci)=>{
         node('path',{d:VectorFont.path([contour]),stroke:'transparent','stroke-width':22,fill:'none',
           'data-role':'contour','data-contour':ci});
         contour.forEach((pt,ni)=>{
-          node('circle',{cx:pt[0],cy:pt[1],r:9,class:'vector-anchor'+(selection?.ci===ci&&selection?.ni===ni?' selected':''),
+          node('circle',{cx:pt[0],cy:pt[1],r:9,class:'vector-anchor'+(inGroup(ci,ni)||selection?.ci===ci&&selection?.ni===ni?' selected':''),
+            'aria-pressed':inGroup(ci,ni)||selection?.ci===ci&&selection?.ni===ni,
             'data-role':'anchor','data-contour':ci,'data-point':ni,'role':'button',
             'aria-label':`Anchor ${ni+1} of contour ${ci+1}, ${targetName()}; select then use arrow keys to reposition`,
             'tabindex':selection?.ci===ci&&selection?.ni===ni?'0':'-1'});
         });
       });
-      if(selection&&glyph[selection.ci]?.[selection.ni]){
+      if(!painting&&selection&&glyph[selection.ci]?.[selection.ni]){
         const p=glyph[selection.ci][selection.ni];
         for(const [role,x,y] of [['in',p[2],p[3]],['out',p[4],p[5]]]){
           if(Math.hypot(x-p[0],y-p[1])<2)continue;
-          node('line',{x1:p[0],y1:p[1],x2:x,y2:y,class:'vector-handle-line'});
+          node('line',{x1:p[0],y1:p[1],x2:x,y2:y,class:'vector-handle-line','data-handle':role});
           node('rect',{x:x-9,y:y-9,width:18,height:18,rx:2,class:'vector-handle',
             'data-role':role,'data-contour':selection.ci,'data-point':selection.ni,
             'role':'button','tabindex':'-1','aria-label':`${role==='in'?'Incoming':'Outgoing'} Bézier handle for anchor ${selection.ni+1}`});
         }
       }
+      if(mirror){
+        node('line',{x1:380,x2:380,y1:0,y2:960,stroke:'#b64d23','stroke-width':3,
+          'stroke-dasharray':'13 8','pointer-events':'none','aria-hidden':'true'});
+        if(drawPoints.length){
+          node('polyline',{points:drawPoints.map(([x,y])=>(760-x)+','+y).join(' '),
+            fill:'none',stroke:'#168478','stroke-width':6,'stroke-dasharray':'12 7','aria-hidden':'true'});
+          for(const [x,y] of drawPoints)node('circle',{cx:760-x,cy:y,r:8,fill:'#168478','aria-hidden':'true'});
+        }
+      }
       if(drawPoints.length){
         node('polyline',{points:drawPoints.map(p=>p.join(',')).join(' '),class:'vector-draw-line'});
-        for(const p of drawPoints)node('circle',{cx:p[0],cy:p[1],r:8,fill:'#ce9220'});
+        for(const p of drawPoints)node('circle',{cx:p[0],cy:p[1],r:8,class:'path-point',fill:'#ce9220'});
       }
+      if(mirror&&paintTool==='eraser')inkHint.textContent='Erase on both sides of the guide. Erasing retraces the editable outlines. Linked components stay separate.';
+      if(mirror&&paintTool==='brush')inkHint.textContent='Draw either half. The brush reflects across the dashed centerline. Undo removes both sides together.';
+      if(paintTool==='brush'&&(Number($('#ink-start').value)||Number($('#ink-end').value)))inkHint.textContent+=' Tapers apply on release.';
       $('#studio-draw').setAttribute('aria-pressed',String(drawMode));
       $('#studio-finish').disabled=drawPoints.length<3;
       $('#studio-insert').disabled=!selection;
@@ -2573,7 +2650,25 @@
       $('#studio-redo').disabled=!redoHistory.length;
       const point=selection&&glyph[selection.ci]?.[selection.ni];
       board.setAttribute('aria-label',`Editable ${targetName()}: use Enter to select an anchor, arrows to nudge, Shift plus arrows for larger steps`);
-      $('#studio-anchor-description').textContent=point?`Selected anchor ${selection.ni+1} in contour ${selection.ci+1} of ${targetName()}, X ${Math.round(point[0])}, Y ${Math.round(point[1])}. Use the arrow keys to nudge it.`:`No anchor selected in ${targetName()}. Select an anchor with the pointer, then use arrow keys to adjust its position.`;
+      if(!painting&&!group.length)$('#studio-anchor-description').textContent=point?`Selected anchor ${selection.ni+1} in contour ${selection.ci+1} of ${targetName()}, X ${Math.round(point[0])}, Y ${Math.round(point[1])}. Use the arrow keys to nudge it.`:`No anchor selected in ${targetName()}. Select an anchor with the pointer, then use arrow keys to adjust its position.`;
+      if(drawMode){
+        board.setAttribute('aria-label',targetName()+', drawing path'+(mirror?' with left and right reflection':''));
+        $('#studio-anchor-description').textContent=drawPoints.length+' path points.'+(mirror?' Start and finish on the guide to join both halves.':'');
+      }
+      if(paintTool==='sculpt'){renderSculpt(glyph);$('#studio-anchor-description').textContent='';}
+      else if(painting){
+        board.setAttribute('aria-describedby','ink-hint');
+        board.setAttribute('aria-keyshortcuts','Escape');
+        board.setAttribute('aria-label',targetName()+', '+paintTool+'. Drag to paint. Escape cancels the stroke.');
+        $('#studio-anchor-description').textContent='';
+      }
+      if(group.length){
+        board.setAttribute('aria-describedby','group-guide studio-anchor-description');
+        board.setAttribute('aria-label',targetName()+', '+group.length+' anchors selected');
+        $('#studio-anchor-description').textContent=group.length+' anchors selected in '+targetName()+'.';
+      }
+      board.setAttribute('aria-describedby',board.getAttribute('aria-describedby')+' letter-view-help'+(canLasso()?' lasso-help anchor-keys':''));
+      setView(view);
       drawPreview();renderMasterPreview();
     }
     function renderWord(){
@@ -2588,7 +2683,7 @@
         if(selected)node('rect',{x:item.x-14,y:86,width:item.advance+28,height:735,class:'word-selected-region'},wordBoard);
         const outline=VectorFont.path(composed(item.char));
         if(outline)node('path',{d:outline,transform:`translate(${item.x},0)`,class:'word-glyph'+(selected?' active':''),
-          'data-word-index':item.index,'aria-label':`Edit letter ${item.char} at position ${item.index+1}`},wordBoard);
+          'data-word-index':item.index,'data-letter':item.char,'aria-label':`Edit letter ${item.char} at position ${item.index+1}`},wordBoard);
         const hit=node('rect',{x:item.x,y:90,width:Math.max(150,item.advance-25),height:710,fill:'transparent',
           'data-word-index':item.index,class:'word-letter-hit'},wordBoard);
         hit.setAttribute('aria-label',`Select ${item.char}`);
@@ -2632,7 +2727,7 @@
       try{draft.kerning=Word.setPair(draft,wordDrag.pair,amount);}
       catch(error){$('#studio-status').textContent=error.message;return;}
       $('#studio-kern-pair').value=wordDrag.pair;$('#studio-kern-value').value=String(amount);
-      lastTTF=null;markSpecimenStale();refreshKerningList();renderWord();drawPreviewCanvas();event.preventDefault();
+      markSpecimenStale();refreshKerningList();renderWord();drawPreviewCanvas();event.preventDefault();
     });
     function endWordDrag(event){
       if(!wordDrag||event.pointerId!==wordDrag.pointerId)return;
@@ -2648,7 +2743,7 @@
         const item=positions[wordSelectionIndex??0];if(!item?.pair)return;
         event.preventDefault();
         const amount=Math.max(-400,Math.min(400,item.adjust+(event.key==='ArrowUp'?5:-5)));
-        try{draft.kerning=Word.setPair(draft,item.pair,amount);markMasterReviewStale();lastTTF=null;
+        try{draft.kerning=Word.setPair(draft,item.pair,amount);markMasterReviewStale();
           $('#studio-kern-pair').value=item.pair;$('#studio-kern-value').value=String(amount);refreshKerningList();renderWord();drawPreviewCanvas();
           $('#studio-status').textContent=`${item.pair}: ${amount} kerning units.`;
         }catch(error){$('#studio-status').textContent=error.message;}return;
@@ -2711,7 +2806,6 @@
       const binary=VectorFont.buildTTF(glyphs,draft.name,{...draft,style:face},{variableCompatible});
       GeneratedCheck.check(binary,all);
       if(face==='Regular'){
-        lastTTF=binary;
         // Component Preservation
         if(persistTemplates)for(const ch of PixelFont.CHARS)if(!Object.hasOwn(draft.glyphs,ch)&&!draft.componentLinks?.[ch]?.length)draft.glyphs[ch]=clone(template(ch));
       }
@@ -2751,51 +2845,636 @@
       const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
       return [Math.round(Math.max(0,Math.min(760,p.x))*10)/10,Math.round(Math.max(0,Math.min(960,p.y))*10)/10];
     }
+    // Canvas View
+    const panToggle=$('#letter-pan'),lassoToggle=$('#letter-lasso');
+    let view={x:0,y:0,z:1},canvasAction=null,group=[],groupSource=null;
+    const sameAnchor=(a,b)=>a.ci===b.ci&&a.ni===b.ni;
+    const inGroup=(ci,ni)=>group.some(p=>p.ci===ci&&p.ni===ni);
+    const canLasso=()=>paintTool==='edit'&&!drawMode;
+    const busy=()=>Boolean(gesture||stroke||canvasAction);
+    function viewCaption(){
+      const mode=panToggle.checked?'Pan':lassoToggle.checked?'Lasso':'Canvas';
+      $('#view-caption').textContent=mode+' · '+Math.round(view.z*100)+'%';
+      board.classList.toggle('view-pan',panToggle.checked);
+      board.classList.toggle('view-lasso',lassoToggle.checked);
+      board.classList.toggle('view-moving',canvasAction?.kind==='pan');
+    }
+    function sizeControls(shape=current()){
+      const scale=1/view.z;
+      for(const el of board.querySelectorAll('.vector-anchor'))el.setAttribute('r',9*scale);
+      for(const el of board.querySelectorAll('[data-role="contour"]'))el.setAttribute('stroke-width',22*scale);
+      for(const el of board.querySelectorAll('.vector-handle')){
+        const p=shape[selection.ci][selection.ni],i=el.dataset.role==='in'?2:4;
+        el.setAttribute('x',p[i]-9*scale);el.setAttribute('y',p[i+1]-9*scale);
+        el.setAttribute('width',18*scale);el.setAttribute('height',18*scale);
+      }
+      board.style.setProperty('--view-unit',String(scale));
+    }
+    function setView(next){
+      view=next;
+      board.setAttribute('viewBox',[view.x,view.y,760/view.z,960/view.z].join(' '));
+      $('#letter-zoom').value=Math.round(view.z*100);
+      $('#letter-zoom').setAttribute('aria-valuetext',Math.round(view.z*100)+' percent');
+      panToggle.disabled=view.z===1;
+      if(panToggle.disabled)panToggle.checked=false;
+      sizeControls();viewCaption();
+    }
+    function zoomAt(z,point=[view.x+380/view.z,view.y+480/view.z]){
+      if(busy())return;
+      clearNibs();
+      setView(GlyphTools.viewport(view,z,...point));
+      announce('Canvas zoom '+Math.round(view.z*100)+' percent.');
+    }
+    function panTo(x,y){
+      setView(GlyphTools.viewport({x,y,z:view.z},view.z));
+    }
+    function resetViewTools(){
+      panToggle.checked=lassoToggle.checked=false;
+      viewCaption();
+    }
+    $('#letter-zoom').addEventListener('input',e=>zoomAt(Number(e.target.value)/100));
+    $('#letter-fit').addEventListener('click',()=>zoomAt(1));
+    for(const toggle of [panToggle,lassoToggle])toggle.addEventListener('change',()=>{
+      if(toggle.checked){
+        (toggle===panToggle?lassoToggle:panToggle).checked=false;
+        clearNibs();
+      }
+      viewCaption();
+    });
+    board.addEventListener('wheel',e=>{
+      if(!(e.ctrlKey||e.metaKey))return;
+      e.preventDefault();e.stopPropagation();
+      if(!e.deltaY)return;
+      const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?300:1);
+      zoomAt(view.z*Math.exp(Math.max(-.35,Math.min(.35,-delta*.0025))),pointerPosition(e));
+    },{passive:false});
+    // Point Groups
+    function selectPoints(points){
+      group=points.length>1?points:[];
+      groupSource=group.length?current():null;
+      selection=points.length===1?points[0]:null;
+      renderEditor();
+      board.focus({preventScroll:true});
+      if(!points.length)announce('Selection cleared.');
+    }
+    function moveGroup(next){
+      const points=group;
+      if(edit(g=>g.splice(0,g.length,...next))){
+        selectPoints(points);
+        const p=next[points[0].ci][points[0].ni];
+        announce('Moved '+points.length+' points. First anchor at '+Math.round(p[0])+', '+Math.round(p[1])+'.');
+      }else renderEditor();
+    }
+    function startCanvasAction(e){
+      if(busy())return true;
+      const pan=e.button===1||(e.button===0&&panToggle.checked);
+      const picking=canLasso()&&e.button===0;
+      const target=e.target,role=target.dataset.role;
+      const anchor=role==='anchor'?{ci:Number(target.dataset.contour),ni:Number(target.dataset.point)}:null;
+      const lasso=picking&&(lassoToggle.checked||e.shiftKey&&role!=='in'&&role!=='out');
+      const moving=picking&&anchor&&inGroup(anchor.ci,anchor.ni);
+      if(!pan&&!lasso&&!moving){
+        if(picking&&!role&&(group.length||selection)){
+          selectPoints([]);return true;
+        }
+        if(picking&&group.length){group=[];groupSource=null;}
+        return false;
+      }
+      e.preventDefault();
+      board.focus({preventScroll:true});
+      if(pan&&view.z===1)return true;
+      const start=pointerPosition(e);
+      canvasAction={id:e.pointerId,kind:pan?'pan':lasso?'lasso':'move',start,anchor,
+        previous:view,client:[e.clientX,e.clientY],scale:board.getScreenCTM().a,
+        add:e.shiftKey,points:[start]};
+      board.setPointerCapture(e.pointerId);
+      clearNibs();
+      if(canvasAction.kind==='lasso'){
+        canvasAction.line=node('polygon',{class:'point-lasso','aria-hidden':'true'});
+      }
+      viewCaption();return true;
+    }
+    function updateCanvasAction(e){
+      const a=canvasAction;
+      if(!a||a.id!==e.pointerId)return;
+      e.preventDefault();
+      if(a.kind==='pan'){
+        panTo(a.previous.x-(e.clientX-a.client[0])/a.scale,a.previous.y-(e.clientY-a.client[1])/a.scale);
+        return;
+      }
+      const pos=pointerPosition(e);
+      if(a.kind==='lasso'){
+        const last=a.points.at(-1);
+        if(Math.hypot(pos[0]-last[0],pos[1]-last[1])*a.scale>=1.5){
+          if(a.points.length>=2048)a.points=a.points.filter((_,i)=>i%2===0);
+          a.points.push(pos);
+          a.line.setAttribute('points',a.points.map(p=>p.join(',')).join(' '));
+        }
+        return;
+      }
+      let dx=pos[0]-a.start[0],dy=pos[1]-a.start[1];
+      if((dx||dy)&&(!a.role||a.role==='anchor')&&$('#studio-grid-snap').checked){
+        const p=current()[a.anchor.ci][a.anchor.ni];
+        const snap=GlyphTools.snapPoint(p[0]+dx,p[1]+dy,Number($('#studio-grid-step').value));
+        dx=snap[0]-p[0];dy=snap[1]-p[1];
+      }
+      try{
+        a.preview=null;
+        if(dx||dy){
+          if(a.role==='in'||a.role==='out')a.preview=GlyphTools.moveHandle(current(),a.anchor,a.role,dx,dy,e.shiftKey);
+          else a.preview=GlyphTools.movePoints(current(),a.kind==='point'?[a.anchor]:group,dx,dy);
+        }
+        a.error='';
+      }catch(error){a.preview=null;a.error=error.message;}
+      const shape=a.preview||current();
+      board.querySelector('.vector-outline').setAttribute('d',VectorFont.path(shape));
+      if(a.kind==='point'){
+        const p=shape[a.anchor.ci][a.anchor.ni];
+        for(const line of board.querySelectorAll('.vector-handle-line')){
+          const k=line.dataset.handle==='in'?2:4;
+          line.setAttribute('x1',p[0]);line.setAttribute('y1',p[1]);
+          line.setAttribute('x2',p[k]);line.setAttribute('y2',p[k+1]);
+        }
+        sizeControls(shape);
+      }
+      for(const el of board.querySelectorAll('.vector-anchor.selected')){
+        const p=shape[el.dataset.contour][el.dataset.point];
+        el.setAttribute('cx',p[0]);el.setAttribute('cy',p[1]);
+      }
+    }
+    function finishCanvasAction(cancel=false){
+      const a=canvasAction;if(!a)return;
+      canvasAction=null;
+      if(board.hasPointerCapture(a.id))board.releasePointerCapture(a.id);
+      a.line?.remove();
+      if(a.kind==='pan'){
+        if(cancel)setView(a.previous);
+        viewCaption();return;
+      }
+      if(cancel){renderEditor();announce('Gesture canceled.');return;}
+      if(a.kind==='point'){
+        if(a.preview&&edit(g=>g.splice(0,g.length,...a.preview)))return;
+        if(a.error){announce(a.error);$('#studio-status').textContent=a.error;}
+        renderEditor();return;
+      }
+      if(a.kind==='move'){
+        if(a.preview)moveGroup(a.preview);
+        else if(a.error){renderEditor();announce(a.error);$('#studio-status').textContent=a.error;}
+        return;
+      }
+      lassoToggle.checked=false;
+      let points=a.add?(selection?[selection]:group.slice()):[];
+      if(a.points.length<3&&a.anchor){
+        const i=points.findIndex(p=>sameAnchor(p,a.anchor));
+        if(i<0)points.push(a.anchor);else points.splice(i,1);
+      }else{
+        for(const p of GlyphTools.enclosed(current(),a.points)){
+          if(!points.some(q=>sameAnchor(p,q)))points.push(p);
+        }
+      }
+      selectPoints(points);
+    }
+    board.addEventListener('lostpointercapture',e=>{
+      if(e.target===board&&canvasAction?.id===e.pointerId)finishCanvasAction(true);
+    });
+    dialog.addEventListener('close',()=>{finishCanvasAction(true);resetViewTools();});
+    dialog.addEventListener('keydown',e=>{
+      if(e.key!=='Escape'||gesture||stroke)return;
+      if(!canvasAction&&!group.length&&!panToggle.checked&&!lassoToggle.checked&&!(selection&&board.contains(e.target))&&!drawMode)return;
+      e.preventDefault();e.stopPropagation();
+      if(canvasAction)finishCanvasAction(true);
+      else if(panToggle.checked||lassoToggle.checked)resetViewTools();
+      else if(drawMode){
+        drawPoints=[];drawMode=false;renderEditor();announce('Unfinished path canceled.');
+      }else selectPoints([]);
+    },true);
+    // Canvas Shortcuts
+    board.addEventListener('keydown',e=>{
+      if(e.ctrlKey||e.metaKey){
+        if(canLasso()&&e.key.toLowerCase()==='a'&&!busy()){
+          e.preventDefault();e.stopImmediatePropagation();
+          selectPoints(current().flatMap((r,ci)=>r.map((p,ni)=>({ci,ni}))));
+        }
+        return;
+      }
+      if(canLasso()&&!busy()&&!e.altKey&&['[',']'].includes(e.key)){
+        e.preventDefault();e.stopImmediatePropagation();
+        const points=current().flatMap((ring,ci)=>ring.map((p,ni)=>({ci,ni})));
+        if(!points.length){announce('No editable anchors.');return;}
+        const index=selection?points.findIndex(p=>sameAnchor(p,selection)):-1;
+        const next=e.key===']'?index+1:index===-1?points.length-1:index-1;
+        selection=points[(next+points.length)%points.length];
+        renderEditor();board.focus({preventScroll:true});
+        const [x,y]=current()[selection.ci][selection.ni];
+        if(x<view.x||y<view.y||x>view.x+760/view.z||y>view.y+960/view.z)panTo(x-380/view.z,y-480/view.z);
+        return;
+      }
+      const arrow=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key);
+      const zoom=['+','=','-','0'].includes(e.key);
+      if(busy()&&!(gesture&&gesture.id===null)&&(arrow||e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopImmediatePropagation();return;}
+      if(!zoom&&!(arrow&&(e.altKey||group.length)))return;
+      e.preventDefault();e.stopImmediatePropagation();
+      if(busy())return;
+      if(zoom){zoomAt(e.key==='0'?1:view.z*(e.key==='-' ? .8 : 1.25));return;}
+      const step=e.altKey?70/view.z:e.shiftKey?10:1;
+      const dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0;
+      const dy=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;
+      if(e.altKey){panTo(view.x+dx,view.y+dy);announce('Canvas origin '+Math.round(view.x)+', '+Math.round(view.y));return;}
+      try{moveGroup(GlyphTools.movePoints(current(),group,dx,dy));}
+      catch(error){announce(error.message);$('#studio-status').textContent=error.message;}
+    },true);
+    // Sculpt Controls
+    const sculptHelp={
+      push:'Sweep across the outline to push curves along your stroke.',
+      relax:'Drag to even out anchor spacing along the outline. Corners stay in place.',
+      flatten:'Drag along the line you want nearby curves to follow.',
+      thicken:'Drag outward from your starting point to add weight near the brush center.',
+      thin:'Drag outward from your starting point to reduce weight near the brush center.',
+      lattice:'Drag a grid handle to warp nearby curves. Release to apply and reset the grid.',
+      grab:'Drag to pull nearby curves. The effect fades toward the circle edge.',
+      pinch:'Drag away from the center to draw nearby curves inward.',
+      twist:'Drag right for clockwise rotation or left for counterclockwise.',
+      smooth:'Drag farther to soften corners and even out nearby curves.'
+    };
+    let gesture=null,sculptCursor=[380,480],scopeTarget='';
+    const announce=message=>$('#lettering-feedback').textContent=message;
+    function sculptMessage(message){
+      $('#sculpt-hint').textContent=message;
+      announce(message);
+    }
+    function sculptSettings(){
+      const scope=$('#sculpt-scope').value;
+      const mode=$('#sculpt-mode').value,grid=Number($('#sculpt-grid').value)||3;
+      return {mode,grid,mirror:$('#studio-mirror').checked,radius:mode==='lattice'?1150/(grid-1):Number($('#sculpt-radius').value),
+        strength:Number($('#sculpt-strength').value)/100,scope:scope===''?null:Number(scope),
+        refine:$('#sculpt-refine').checked};
+    }
+    // Deformation Grid
+    function drawLattice(x,y,dx,dy){
+      const {grid,mirror,strength}=sculptSettings();
+      const [cx,cy]=GlyphTools.gridPoint(x,y,grid);
+      board.querySelector('.warp-grid')?.remove();
+      const layer=node('g',{class:'warp-grid','aria-hidden':'true','pointer-events':'none'});
+      const pts=[];
+      for(let row=0;row<grid;row++){
+        for(let col=0;col<grid;col++){
+          const u=40+680*col/(grid-1),v=40+880*row/(grid-1);
+          const direct=u===cx&&v===cy,paired=mirror&&Math.abs(u+cx-760)<.01&&v===cy;
+          const px=u+strength*dx*(Number(direct)-Number(paired)),py=v+(direct||paired?strength*dy:0);
+          pts.push({px,py,active:direct||paired});
+          for(const prev of [col?pts.at(-2):null,row?pts.at(-grid-1):null]){
+            if(prev)node('line',{x1:prev.px,y1:prev.py,x2:px,y2:py,stroke:'#128b87','stroke-width':3},layer);
+          }
+        }
+      }
+      for(const {px,py,active} of pts)node('circle',{cx:px,cy:py,r:active?15:11,class:active?'warp-active':'warp-point',
+        fill:active?'#ffbb42':'#fff',stroke:'#11595a','stroke-width':4},layer);
+    }
+    function showRadius([x,y]){
+      const {mode,mirror}=sculptSettings();
+      if(mode==='lattice'){drawLattice(x,y,0,0);return;}
+      if(mirror){
+        const other=board.querySelector('.paired-ring')||node('circle',{class:'sculpt-ring paired-ring','aria-hidden':'true'});
+        other.setAttribute('cx',760-x);other.setAttribute('cy',y);other.setAttribute('r',$('#sculpt-radius').value);
+      }
+      const ring=board.querySelector('.primary-ring')||node('circle',{class:'sculpt-ring primary-ring','aria-hidden':'true'});
+      ring.setAttribute('cx',x);ring.setAttribute('cy',y);ring.setAttribute('r',$('#sculpt-radius').value);
+    }
+    function renderSculpt(glyph){
+      const select=$('#sculpt-scope'),target=activeStyle+':'+key();
+      const previous=target===scopeTarget?select.value:'';
+      scopeTarget=target;
+      select.replaceChildren(new Option('All contours',''));
+      glyph.forEach((ring,i)=>select.add(new Option('Contour '+(i+1),String(i))));
+      if(previous!==''&&glyph[previous])select.value=previous;
+      const {mode,scope}=sculptSettings();
+      $('#sculpt-grid-label').hidden=mode!=='lattice';
+      $('#sculpt-radius-label').hidden=mode==='lattice';
+      if(scope!==null)node('path',{d:VectorFont.path([glyph[scope]]),class:'sculpt-target','aria-hidden':'true'});
+      $('#sculpt-hint').textContent=glyph.length?sculptHelp[mode]+' Escape cancels. Turn off Add points to keep the point count.':'Draw a stroke or add an editable outline first.';
+      board.setAttribute('aria-label',targetName()+', sculpt with '+mode+', '+$('#ink-count').textContent);
+      board.setAttribute('aria-describedby','sculpt-hint sculpt-keys');
+      board.setAttribute('aria-keyshortcuts','Enter Escape ArrowLeft ArrowRight ArrowUp ArrowDown');
+      if($('#studio-mirror').checked&&glyph.length){
+        $('#sculpt-hint').textContent+=scope===null?' Mirror is on.':' Mirror affects only the selected contour.';
+      }
+      if(mode==='lattice'){
+        board.setAttribute('aria-describedby','sculpt-hint lattice-keys');
+        sculptCursor=GlyphTools.gridPoint(...sculptCursor,sculptSettings().grid);
+        showRadius(sculptCursor);
+      }else if(document.activeElement===board)showRadius(sculptCursor);
+    }
+    for(const id of ['mode','scope','refine','ghost','grid']){
+      $('#sculpt-'+id).addEventListener('change',()=>{renderEditor();announce($('#sculpt-hint').textContent);});
+    }
+    for(const [id,out,unit] of [['radius','size',''],['strength','power','%']]){
+      $('#sculpt-'+id).addEventListener('input',e=>{
+        $('#sculpt-'+out).value=e.target.value+unit;
+        if(!gesture&&id==='radius'&&paintTool==='sculpt')showRadius(sculptCursor);
+      });
+    }
+    // Gesture Preview
+    function beginSculpt(id,position){
+      const settings=sculptSettings(),pointer=position;
+      if(settings.mode==='lattice')position=GlyphTools.gridPoint(...position,settings.grid);
+      const [x,y]=position,options={...settings,x,y},original=current();
+      if(!original.length){sculptMessage('Draw a stroke or add an editable outline first.');return;}
+      try{
+        const base=GlyphTools.prepareSculpt(original,options);
+        const path=board.querySelector('.vector-outline');
+        if(id!==null)board.setPointerCapture(id);
+        const proof=activeKind==='base'?[...wordBoard.querySelectorAll('.word-glyph')].filter(el=>el.dataset.letter===currentChar):[];
+        gesture={id,base,options,path,pointer,last:[x,y],working:base,original:VectorFont.path(original),basePath:VectorFont.path(base),
+          proof,proofPath:proof[0]?.getAttribute('d'),next:null,error:''};
+        sculptCursor=position;
+        board.querySelector('.sculpt-target')?.setAttribute('visibility','hidden');
+        if($('#sculpt-ghost').checked)node('path',{class:'sculpt-origin',d:gesture.original,'aria-hidden':'true'});
+        showRadius(position);
+        if(id===null)announce('Sculpting at '+position.join(', ')+'. Arrows reshape. Enter applies. Escape cancels.');
+      }catch(error){sculptMessage(error.message);}
+    }
+    function previewSculpt([x,y]){
+      const g=gesture,dx=x-g.pointer[0],dy=y-g.pointer[1];
+      sculptCursor=[x,y];
+      g.next=null;g.error='';
+      try{
+        if(dx||dy||g.options.mode==='push'){
+          let next;
+          if(g.options.mode==='push'){
+            const [u,v]=g.last;
+            next=g.working;
+            if(x!==u||y!==v){
+              const brush={...g.options,x:u,y:v};
+              const prepared=GlyphTools.prepareSculpt(g.working,brush);
+              const moved=GlyphTools.sculpt(prepared,brush,x-u,y-v);
+              if(VectorFont.path(prepared)!==VectorFont.path(moved))next=moved;
+              g.working=next;g.last=[x,y];
+            }
+            showRadius([x,y]);
+          }else next=GlyphTools.sculpt(g.base,g.options,dx,dy);
+          if(VectorFont.path(next)!==g.basePath){
+            if(activeKind==='base'&&draft.componentLinks?.[currentChar]?.length)
+              Components.resolve(next,draft.components,draft.componentLinks[currentChar],true);
+            g.next=next;
+          }
+        }
+      }catch(error){g.error=error.message;}
+      g.path.setAttribute('d',g.next?VectorFont.path(g.next):g.original);
+      if(g.proof.length){
+        const outline=g.next?VectorFont.path(composed(currentChar,activeStyle,g.next)):g.proofPath;
+        for(const el of g.proof)el.setAttribute('d',outline);
+      }
+      if(g.options.mode==='lattice')drawLattice(g.options.x,g.options.y,dx,dy);
+      const line=board.querySelector('.sculpt-drag')||node('line',{class:'sculpt-drag',x1:g.options.x,y1:g.options.y,
+        stroke:'#e68b2e','stroke-width':4,'pointer-events':'none','aria-hidden':'true'});
+      line.setAttribute('x2',x);line.setAttribute('y2',y);
+      if(g.id===null)announce(g.error||'Offset '+Math.round(dx)+', '+Math.round(dy)+(g.next?'':'. No points affected.'));
+    }
+    function stopSculpt(){
+      const g=gesture;if(!g)return;
+      gesture=null;
+      if(g.id!==null&&board.hasPointerCapture(g.id))board.releasePointerCapture(g.id);
+      g.path.setAttribute('d',g.original);
+      for(const el of g.proof)el.setAttribute('d',g.proofPath);
+      board.querySelector('.sculpt-origin')?.remove();
+      board.querySelector('.sculpt-drag')?.remove();
+      board.querySelector('.sculpt-target')?.removeAttribute('visibility');
+      if(g.options.mode==='lattice')sculptCursor=[g.options.x,g.options.y];
+      if(paintTool==='sculpt')showRadius(sculptCursor);
+    }
+    function applySculpt(){
+      const g=gesture;stopSculpt();
+      if(!g.next){
+        sculptMessage(g.error||'No points moved. Try a larger radius or turn on Add points.');
+        return;
+      }
+      if(edit(outline=>outline.splice(0,outline.length,...g.next))){
+        announce(g.options.mode+' applied to '+targetName()+'. '+$('#ink-count').textContent+'. Undo glyph restores the original.');
+      }else sculptMessage($('#studio-status').textContent);
+    }
+    // Keyboard Sculpting
+    board.addEventListener('focus',()=>{if(paintTool==='sculpt'&&!gesture)showRadius(sculptCursor);});
+    board.addEventListener('blur',()=>{if(gesture?.id===null)stopSculpt();});
+    board.addEventListener('keydown',e=>{
+      if(paintTool!=='sculpt'||(gesture&&gesture.id!==null)||e.ctrlKey||e.altKey||e.metaKey)return;
+      const directions={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+      if(e.key!=='Enter'&&!Object.hasOwn(directions,e.key))return;
+      e.preventDefault();e.stopPropagation();
+      if(e.key==='Enter'){
+        if(!e.repeat){if(gesture)applySculpt();else beginSculpt(null,sculptCursor);}
+        return;
+      }
+      const {mode,grid}=sculptSettings();
+      if(!gesture&&mode==='lattice'){
+        const [a,b]=directions[e.key];
+        sculptCursor=GlyphTools.gridPoint(sculptCursor[0]+a*680/(grid-1),sculptCursor[1]+b*880/(grid-1),grid);
+        showRadius(sculptCursor);
+        announce('Grid column '+(1+Math.round((sculptCursor[0]-40)*(grid-1)/680))+', row '+(1+Math.round((sculptCursor[1]-40)*(grid-1)/880)));
+        return;
+      }
+      const distance=e.shiftKey?40:5;
+      const position=directions[e.key].map((d,k)=>Math.min(k?960:760,Math.max(0,sculptCursor[k]+d*distance)));
+      if(gesture)previewSculpt(position);
+      else{sculptCursor=position;showRadius(position);announce('Brush center '+position.join(', '));}
+    });
+    board.addEventListener('pointerleave',()=>{
+      if(!gesture){
+        board.querySelector('.primary-ring')?.remove();board.querySelector('.paired-ring')?.remove();
+      }
+    });
+    board.addEventListener('lostpointercapture',e=>{
+      if(e.target===board&&gesture?.id===e.pointerId)stopSculpt();
+    });
+    dialog.addEventListener('close',stopSculpt);
+    dialog.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&gesture){e.preventDefault();e.stopPropagation();stopSculpt();announce('Sculpt canceled.');}
+    },true);
+    const inkHint=$('#ink-hint');
+    function chooseTool(tool){
+      resetViewTools();group=[];groupSource=null;
+      paintTool=tool;selection=null;drawMode=false;drawPoints=[];
+      renderEditor();
+      if(tool==='sculpt')announce($('#sculpt-hint').textContent+' Focus the canvas to sculpt with the keyboard.');
+    }
+    for(const tool of ['edit','brush','eraser','sculpt']){
+      $('#studio-'+tool).addEventListener('click',()=>chooseTool(tool));
+    }
+    $('#ink-size').addEventListener('input',()=>$('#ink-width').value=$('#ink-size').value);
+    // Mirror Controls
+    $('#studio-mirror').addEventListener('change',()=>{
+      renderEditor();
+      announce($('#studio-mirror').checked?'Mirror on for drawing, erasing and sculpting. Center guide at X 380.':'Mirror off.');
+    });
+    function clearNibs(){
+      board.querySelector('.ink-cursor')?.remove();
+      board.querySelector('.mirror-cursor')?.remove();
+    }
+    // Pen Settings
+    $('#ink-nib').addEventListener('change',()=>{
+      $('#ink-calligraphy').hidden=$('#ink-nib').value!=='custom';
+      clearNibs();
+    });
+    for(const id of ['angle','ratio','start','end']){
+      $('#ink-'+id).addEventListener('input',e=>{
+        $('#ink-'+id+'-out').value=e.target.value+(id==='angle'?'°':'%');
+        if(paintTool==='brush'&&(id==='start'||id==='end'))inkHint.textContent='Tapers apply on release. Each slider sets the percentage of the stroke that narrows.';
+      });
+    }
+    function nib(){
+      const kind=$('#ink-nib').value;
+      if(kind==='custom')return {radius:Number($('#ink-size').value)/2,ratio:Number($('#ink-ratio').value)/100,angle:-Number($('#ink-angle').value)};
+      return {radius:Number($('#ink-size').value)/2,ratio:kind==='round'?1:.32,
+        angle:kind==='round'?0:kind==='broad'?-35:-60};
+    }
+    function hoverNib(e){
+      if(paintTool==='edit'||stroke||e.pointerType==='touch')return;
+      const [x,y]=pointerPosition(e),{radius,ratio,angle}=nib();
+      function cursorAt(name,cx,rotation){
+        const cursor=board.querySelector('.'+name)||node('ellipse',{class:name,
+        fill:'none',stroke:paintTool==='eraser'?'#df6724':'#219caa','stroke-width':3,'pointer-events':'none'});
+        cursor.setAttribute('transform',`translate(${cx} ${y}) rotate(${rotation})`);
+        cursor.setAttribute('rx',radius);cursor.setAttribute('ry',radius*ratio);
+      }
+      cursorAt('ink-cursor',x,angle);
+      if($('#studio-mirror').checked)cursorAt('mirror-cursor',760-x,-angle);
+    }
+    board.addEventListener('pointerleave',clearNibs);
+    function beginInk(e){
+      const erase=paintTool==='eraser',pad=erase?300:100;
+      const canvas=document.createElement('canvas');
+      canvas.width=760+2*pad;canvas.height=960+2*pad;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      if(!ctx)throw new Error('Drawing canvas unavailable. Close other windows and try again.');
+      ctx.translate(pad,pad);ctx.fillStyle='#183e58';
+      clearNibs();
+      const original=current().length?board.querySelector('.vector-outline'):null;
+      if(erase&&!original){inkHint.textContent='There are no editable outlines to erase.';return;}
+      let before=null;
+      if(erase){
+        ctx.fill(new Path2D(VectorFont.path(current())),'nonzero');
+        before=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        ctx.globalCompositeOperation='destination-out';
+      }
+      const brush=Ink.create(ctx,{id:e.pointerId,original,before,...nib(),mirror:$('#studio-mirror').checked,
+        start:erase?0:Number($('#ink-start').value)/100,end:erase?0:Number($('#ink-end').value)/100,
+        pressure:$('#ink-pressure').checked&&e.pointerType==='pen',
+        smooth:Number($('#ink-smooth').value)/100,detail:Number($('#ink-detail').value)});
+      board.setPointerCapture(e.pointerId);
+      const layer=node('foreignObject',{x:-pad,y:-pad,width:canvas.width,height:canvas.height,'pointer-events':'none','aria-hidden':'true'});
+      layer.append(canvas);
+      stroke=brush;stroke.layer=layer;
+      if(erase)original.setAttribute('visibility','hidden');
+      inkSample(e);
+    }
+    function inkFailure(error){
+      stopInk();
+      inkHint.textContent=error.message||'Unable to draw. The previous outline is unchanged.';
+    }
+    function inkSample(event){
+      try{Ink.sample(stroke,pointerPosition(event),event.pressure);}
+      catch(error){inkFailure(error);}
+    }
+    function stopInk(){
+      const s=stroke;if(!s)return;
+      stroke=null;s.layer.remove();s.original?.removeAttribute('visibility');
+      if(board.hasPointerCapture(s.id))board.releasePointerCapture(s.id);
+    }
+    function commitInk(e){
+      const s=stroke;
+      let contours;
+      try{
+        Ink.sample(s,pointerPosition(e),e.pressure,true);
+        contours=Ink.finish(s,current());
+      }catch(error){inkFailure(error);return;}
+      finally{stopInk();}
+      if(!contours)return;
+      const ok=edit(g=>{
+        if(s.before)g.length=0;
+        g.push(...contours);
+      });
+      if(!ok)inkHint.textContent=$('#studio-status').textContent;
+      else announce((s.before?'Erased on ':'Stroke added to ')+targetName()+'. '+$('#ink-count').textContent+'.');
+    }
+    board.addEventListener('lostpointercapture',e=>{if(e.target===board&&stroke?.id===e.pointerId)stopInk();});
+    dialog.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&stroke){e.preventDefault();e.stopPropagation();stopInk();announce('Stroke canceled.');}
+    },true);
+    dialog.addEventListener('close',stopInk);
+    window.addEventListener('blur',()=>{
+      if(!dialog.open)return;
+      stopInk();stopSculpt();finishCanvasAction(true);
+    });
     function finishDrawing(){
       if(drawPoints.length<3){$('#studio-status').textContent='Click at least three points to close the outline.';return;}
-      const points=drawPoints.map(([x,y])=>VectorFont.anchor(x,y));
-      edit(g=>{if(g.length>=VectorFont.MAX_CONTOURS)throw new Error('Too many contours.');g.push(points);});
-      selection={ci:current().length-1,ni:0};drawPoints=[];drawMode=false;renderEditor();
+      const ci=current().length;
+      if(!edit(g=>g.push(...GlyphTools.drawingContours(drawPoints,$('#studio-mirror').checked))))return;
+      selection={ci,ni:0};drawPoints=[];drawMode=false;renderEditor();
       $('#studio-status').textContent='Path closed. Select its anchors and drag the square control handles to form curves.';
     }
     board.addEventListener('pointerdown',e=>{
-      if(e.button!==0)return;
+      if(startCanvasAction(e)||e.button!==0)return;
+      if(paintTool!=='edit'){
+        const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(board.getScreenCTM().inverse());
+        if(point.x<0||point.x>760||point.y<0||point.y>960)return;
+        e.preventDefault();
+        if(paintTool==='sculpt')beginSculpt(e.pointerId,pointerPosition(e));
+        else try{beginInk(e);}catch(error){inkFailure(error);}
+        return;
+      }
       const target=e.target,role=target.dataset.role;
       if(drawMode){
         if(drawPoints.length>=VectorFont.MAX_NODES){$('#studio-status').textContent='Contour point limit reached.';return;}
-        drawPoints.push(pointerPosition(e));renderEditor();e.preventDefault();return;
+        const p=pointerPosition(e);
+        if($('#studio-mirror').checked&&Math.abs(p[0]-380)<=10)p[0]=380;
+        const last=drawPoints.at(-1);
+        if(!last||last[0]!==p[0]||last[1]!==p[1])drawPoints.push(p);
+        renderEditor();e.preventDefault();return;
       }
       if(role==='contour'){selection={ci:Number(target.dataset.contour),ni:0};renderEditor();return;}
       if(!['anchor','in','out'].includes(role))return;
       selection={ci:Number(target.dataset.contour),ni:Number(target.dataset.point)};
-      edit(()=>{});
-      drag={role,ci:selection.ci,ni:selection.ni};board.setPointerCapture(e.pointerId);
-      renderEditor();e.preventDefault();
+      const start=pointerPosition(e);
+      e.preventDefault();board.focus({preventScroll:true});
+      board.setPointerCapture(e.pointerId);
+      renderEditor();
+      canvasAction={id:e.pointerId,kind:'point',role,start,anchor:selection};
     });
     board.addEventListener('pointermove',e=>{
-      if(!drag||!draft)return;
-      const contour=current()?.[drag.ci],p=contour?.[drag.ni];if(!p)return;
-      let [x,y]=pointerPosition(e);
-      if(drag.role==='anchor'&&$('#studio-grid-snap').checked){
-        [x,y]=GlyphTools.snapPoint(x,y,Number($('#studio-grid-step').value));
-        x=Math.min(760,x);y=Math.min(960,y);
+      if(canvasAction){updateCanvasAction(e);return;}
+      if(panToggle.checked&&!gesture&&!stroke)return;
+      if(paintTool==='sculpt'){
+        if(gesture){
+          if(gesture.id===e.pointerId)previewSculpt(pointerPosition(e));
+        }
+        else{
+          const {mode,grid}=sculptSettings(),p=pointerPosition(e);
+          sculptCursor=mode==='lattice'?GlyphTools.gridPoint(...p,grid):p;
+          showRadius(sculptCursor);
+        }
+        return;
       }
-      const previousPoint=p.slice();
-      if(drag.role==='anchor'){
-        const dx=x-p[0],dy=y-p[1];
-        for(let i=0;i<6;i+=2){p[i]=Math.round((p[i]+dx)*10)/10;p[i+1]=Math.round((p[i+1]+dy)*10)/10;}
-      }else{
-        const offset=drag.role==='in'?2:4,other=drag.role==='in'?4:2;
-        p[offset]=x;p[offset+1]=y;
-        if(e.shiftKey){p[other]=Math.round((2*p[0]-x)*10)/10;p[other+1]=Math.round((2*p[1]-y)*10)/10;}
+      if(stroke){
+        if(e.pointerId!==stroke.id)return;
+        const samples=e.getCoalescedEvents?.();
+        for(const sample of samples?.length?samples:[e]){if(!stroke)break;inkSample(sample);}
+        e.preventDefault();return;
       }
-      if(!VectorFont.valid(current()))p.splice(0,6,...previousPoint);
-      markMasterReviewStale();lastTTF=null;renderEditor();e.preventDefault();
+      hoverNib(e);
     });
-    const finishDrag=()=>{if(drag){drag=null;renderEditor();}};
-    board.addEventListener('pointerup',finishDrag);
-    board.addEventListener('pointercancel',finishDrag);
-    board.addEventListener('dblclick',()=>{if(drawMode&&drawPoints.length>=3)finishDrawing();});
+    board.addEventListener('pointerup',e=>{
+      if(canvasAction){
+        if(canvasAction.id===e.pointerId){updateCanvasAction(e);finishCanvasAction();}
+        return;
+      }
+      if(gesture?.id===e.pointerId){previewSculpt(pointerPosition(e));applySculpt();}
+      else if(stroke?.id===e.pointerId)commitInk(e);
+    });
+    board.addEventListener('pointercancel',e=>{
+      if(canvasAction){if(canvasAction.id===e.pointerId)finishCanvasAction(true);return;}
+      if(gesture?.id===e.pointerId)stopSculpt();
+      else if(stroke?.id===e.pointerId)stopInk();
+    });
+    board.addEventListener('dblclick',()=>{if(!panToggle.checked&&drawMode&&drawPoints.length>=3)finishDrawing();});
     $('#studio-library-load').addEventListener('click',async()=>{
       const id=$('#studio-library-picker').value;if(!id)return;
       try{const design=await window.skoshPressAPI.loadStudioFont(id);loadDesign(id,design);$('#studio-status').textContent=`Opened ${design.name} from the independent font library.`;}
@@ -3007,21 +3686,21 @@
       activeStyle=$('#studio-variant-select').value;
       if(activeKind!=='base'){activeKind='base';activeSequence='';}
       history.length=0;redoHistory.length=0;selection=null;drawMode=false;drawPoints=[];
-      lastTTF=null;refreshMetrics();renderEditor();
+      refreshMetrics();renderEditor();
       $('#studio-status').textContent=activeStyle==='Regular'?'Editing original Regular outlines.':`Editing ${activeStyle}. Generate a starting face, or modify a letter to create an individual override.`;
     });
     $('#studio-variant-create').addEventListener('click',()=>{
       if(!draft||activeStyle==='Regular')return;
       try{
         const {face,simplified}=FontVariations.create(draft.glyphs,activeStyle,template);
-        draft.variants[activeStyle]=face;history.length=0;redoHistory.length=0;selection=null;lastTTF=null;markSpecimenStale();
+        draft.variants[activeStyle]=face;history.length=0;redoHistory.length=0;selection=null;markSpecimenStale();
         markMasterReviewStale();refreshVariationControls();renderEditor();
         $('#studio-status').textContent=`Generated editable ${activeStyle} face from Regular${simplified?`; ${simplified} complex glyphs used a simplified transform`:''}. Save font family to keep it.`;
       }catch(error){$('#studio-status').textContent=error.message;}
     });
     $('#studio-variant-delete').addEventListener('click',()=>{
       if(activeStyle==='Regular'||!draft?.variants?.[activeStyle])return;
-      delete draft.variants[activeStyle];history.length=0;redoHistory.length=0;selection=null;lastTTF=null;markSpecimenStale();
+      delete draft.variants[activeStyle];history.length=0;redoHistory.length=0;selection=null;markSpecimenStale();
       markMasterReviewStale();refreshVariationControls();renderEditor();
       $('#studio-status').textContent=`Removed ${activeStyle} from this design. Save the font family to update embedded faces.`;
     });
@@ -3032,7 +3711,8 @@
       if(!draft)return;
       try{
         // Glyph History
-        if(edit(g=>{const transformed=change(g);g.splice(0,g.length,...transformed);}))$('#studio-status').textContent=message;
+        if(!edit(g=>{const transformed=change(g);g.splice(0,g.length,...transformed);}))return false;
+        $('#studio-status').textContent=message;return true;
       }catch(error){$('#studio-status').textContent=error.message;}
     }
     $('#studio-transform-apply').addEventListener('click',()=>{
@@ -3049,7 +3729,7 @@
     $('#studio-duplicate-contour').addEventListener('click',()=>{
       if(!selection)return;
       const index=selection.ci;
-      replaceGlyph(g=>GlyphTools.duplicateContour(g,index),'Duplicated selected contour (offset 24 units).');
+      if(!replaceGlyph(g=>GlyphTools.duplicateContour(g,index),'Duplicated selected contour (offset 24 units).'))return;
       if(current().length>index+1)selection={ci:index+1,ni:0};renderEditor();
     });
     for(const [button,target,label] of [['#studio-align-cap','cap','cap-height'],['#studio-align-base','baseline','baseline']]){
@@ -3087,19 +3767,19 @@
         if(Object.keys(draft.ligatures).length+Object.values(draft.alternates).reduce((n,a)=>n+a.length,0)>=64){$('#studio-status').textContent='The font has reached its 64 additional-glyph limit.';return;}
         draft.ligatures[seq]={glyph:sampleLigature(seq),advance:Math.min(2400,seq.length*650)};
       }
-      lastTTF=null;markSpecimenStale();focusGlyph('l'+seq);$('#studio-status').textContent=`Editing custom ${seq} ligature. Modify its curves and save the font to include an OpenType liga substitution.`;
+      markSpecimenStale();focusGlyph('l'+seq);$('#studio-status').textContent=`Editing custom ${seq} ligature. Modify its curves and save the font to include an OpenType liga substitution.`;
     });
     $('#studio-liga-edit').addEventListener('click',()=>{const seq=$('#studio-liga-list').value;if(draft.ligatures[seq])focusGlyph('l'+seq);});
     $('#studio-liga-remove').addEventListener('click',()=>{
       const seq=$('#studio-liga-list').value;if(!draft.ligatures[seq])return;
-      delete draft.ligatures[seq];history.length=0;redoHistory.length=0;lastTTF=null;markSpecimenStale();
+      delete draft.ligatures[seq];history.length=0;redoHistory.length=0;markSpecimenStale();
       if(activeKind==='ligature'&&activeSequence===seq)focusGlyph('b'+currentChar);else renderEditor();
       $('#studio-status').textContent=`Removed ligature ${seq}. Save font to update its substitutions.`;
     });
     $('#studio-liga-advance').addEventListener('change',()=>{
       if(activeKind!=='ligature')return;
       const n=Number($('#studio-liga-advance').value);
-      if(Number.isInteger(n)&&n>=320&&n<=2400){draft.ligatures[activeSequence].advance=n;lastTTF=null;markSpecimenStale();renderEditor();$('#studio-status').textContent=`Ligature ${activeSequence} width is now ${n} font units.`;}
+      if(Number.isInteger(n)&&n>=320&&n<=2400){draft.ligatures[activeSequence].advance=n;markSpecimenStale();renderEditor();$('#studio-status').textContent=`Ligature ${activeSequence} width is now ${n} font units.`;}
       else{$('#studio-status').textContent='Choose a ligature advance from 320 to 2400.';refreshMetrics();}
     });
     $('#studio-alt-create').addEventListener('click',()=>{
@@ -3110,14 +3790,14 @@
       if(!draft.alternates[ch]&&Object.keys(draft.alternates).length>=24){$('#studio-status').textContent='Maximum of 24 characters with stylistic alternates.';return;}
       if(Object.keys(draft.ligatures).length+Object.values(draft.alternates).reduce((n,a)=>n+a.length,0)>=64){$('#studio-status').textContent='The font has reached its 64 additional-glyph limit.';return;}
       versions.push(VectorFont.copy(draft.glyphs[ch]??template(ch)));draft.alternates[ch]=versions;
-      lastTTF=null;markSpecimenStale();focusGlyph(`a${ch}${versions.length-1}`);$('#studio-status').textContent=`Editing variation ${versions.length} of ${ch}. Its base glyph is unchanged.`;
+      markSpecimenStale();focusGlyph(`a${ch}${versions.length-1}`);$('#studio-status').textContent=`Editing variation ${versions.length} of ${ch}. Its base glyph is unchanged.`;
     });
     $('#studio-alt-edit').addEventListener('click',()=>{const target=$('#studio-alt-list').value;if(target&&glyphAt(target))focusGlyph(target);});
     $('#studio-alt-remove').addEventListener('click',()=>{
       const target=$('#studio-alt-list').value;if(!target)return;
       const ch=target[1],index=Number(target.slice(2));if(!draft.alternates[ch]?.[index])return;
       draft.alternates[ch].splice(index,1);if(!draft.alternates[ch].length)delete draft.alternates[ch];
-      history.length=0;redoHistory.length=0;lastTTF=null;
+      history.length=0;redoHistory.length=0;
       if(activeKind==='alternate')focusGlyph('b'+ch);else renderEditor();
       $('#studio-status').textContent=`Removed alternate ${index+1} for ${ch}.`;
     });
@@ -3134,17 +3814,17 @@
         if(previous===undefined)delete draft.leftBearings[currentChar];else draft.leftBearings[currentChar]=previous;
         $('#studio-status').textContent='Sidebearing would exceed the editable outline limits.';return;
       }
-      lastTTF=null;markSpecimenStale();refreshMetrics();renderEditor();$('#studio-status').textContent=`Left sidebearing for ${currentChar}: ${n} units.`;
+      markSpecimenStale();refreshMetrics();renderEditor();$('#studio-status').textContent=`Left sidebearing for ${currentChar}: ${n} units.`;
     });
     $('#studio-bearing-right-set').addEventListener('click',()=>{
       const right=Number($('#studio-bearing-right').value),base=Components.resolve(glyphFor(currentChar),draft.components||{},draft.componentLinks?.[currentChar]||[],false);
       const ink=Spacing.bounds(base),left=draft.leftBearings[currentChar]??Math.round(ink.min);
       const width=Math.round(ink.max+left-ink.min+right-(draft.spacing??0));
       if(!Number.isInteger(right)||right<-300||right>450||width<320||width>1200){$('#studio-status').textContent='Right bearing or resulting advance is outside allowed limits.';refreshMetrics();return;}
-      draft.advances[currentChar]=width;lastTTF=null;markSpecimenStale();refreshMetrics();renderEditor();$('#studio-status').textContent=`Right sidebearing for ${currentChar}: ${right} units.`;
+      draft.advances[currentChar]=width;markSpecimenStale();refreshMetrics();renderEditor();$('#studio-status').textContent=`Right sidebearing for ${currentChar}: ${right} units.`;
     });
     $('#studio-bearing-reset').addEventListener('click',()=>{
-      delete draft.leftBearings[currentChar];delete draft.advances[currentChar];lastTTF=null;markSpecimenStale();refreshMetrics();renderEditor();
+      delete draft.leftBearings[currentChar];delete draft.advances[currentChar];markSpecimenStale();refreshMetrics();renderEditor();
     });
     $('#studio-class-list').addEventListener('change',()=>{
       const pair=$('#studio-class-list').value;
@@ -3164,28 +3844,28 @@
       next.classKerning[`${left}/${right}`]=amount;
       if(!VectorFont.validMetrics(next)){$('#studio-status').textContent='Invalid classes: use unique supported members and valid names; limit expanded kerning to 2,500 pairs.';return;}
       draft.kerningClasses=next.kerningClasses;draft.classKerning=next.classKerning;
-      lastTTF=null;markSpecimenStale();refreshAdvancedSpacing();refreshKerningList();renderWord();drawPreviewCanvas();
+      markSpecimenStale();refreshAdvancedSpacing();refreshKerningList();renderWord();drawPreviewCanvas();
       $('#studio-status').textContent=`Saved class pair ${left}/${right}: ${amount} units.`;
     });
     $('#studio-class-remove').addEventListener('click',()=>{
       const pair=$('#studio-class-list').value;if(!pair)return;
-      delete draft.classKerning[pair];lastTTF=null;markSpecimenStale();refreshAdvancedSpacing();renderWord();drawPreviewCanvas();
+      delete draft.classKerning[pair];markSpecimenStale();refreshAdvancedSpacing();renderWord();drawPreviewCanvas();
       $('#studio-status').textContent=`Removed class pair ${pair}.`; 
     });
     $('#studio-spacing').addEventListener('change',()=>{
       const n=Number($('#studio-spacing').value);
-      if(Number.isInteger(n)&&n>=-250&&n<=350){draft.spacing=n;lastTTF=null;markSpecimenStale();drawPreview();$('#studio-status').textContent=`Global spacing set to ${n} font units.`;}
+      if(Number.isInteger(n)&&n>=-250&&n<=350){draft.spacing=n;markSpecimenStale();drawPreview();$('#studio-status').textContent=`Global spacing set to ${n} font units.`;}
       else $('#studio-status').textContent='Letter spacing must be between −250 and 350.';
       refreshMetrics();
     });
     $('#studio-advance').addEventListener('change',()=>{
       const n=Number($('#studio-advance').value);
-      if(Number.isInteger(n)&&n>=320&&n<=1200){draft.advances[currentChar]=n;lastTTF=null;markSpecimenStale();drawPreview();$('#studio-status').textContent=`Advance width for ${currentChar} set to ${n} units.`;}
+      if(Number.isInteger(n)&&n>=320&&n<=1200){draft.advances[currentChar]=n;markSpecimenStale();drawPreview();$('#studio-status').textContent=`Advance width for ${currentChar} set to ${n} units.`;}
       else $('#studio-status').textContent='Glyph advance must be between 320 and 1200.';
       refreshMetrics();
     });
     $('#studio-reset-advance').addEventListener('click',()=>{
-      delete draft.advances[currentChar];lastTTF=null;markSpecimenStale();refreshMetrics();drawPreview();
+      delete draft.advances[currentChar];markSpecimenStale();refreshMetrics();drawPreview();
     });
     $('#studio-kern-pair').addEventListener('input',refreshKerningValue);
     $('#studio-kern-list').addEventListener('change',()=>{
@@ -3200,39 +3880,39 @@
       const previous=draft.kerning[pair];
       if(value===0)delete draft.kerning[pair];else draft.kerning[pair]=value;
       if(!VectorFont.validMetrics(draft)){if(previous===undefined)delete draft.kerning[pair];else draft.kerning[pair]=previous;$('#studio-status').textContent='Kerning pair limit reached (300 pairs).';return;}
-      lastTTF=null;markSpecimenStale();refreshKerningList();drawPreview();
+      markSpecimenStale();refreshKerningList();drawPreview();
       $('#studio-status').textContent=value?`Saved ${pair} kerning adjustment: ${value} units.`:`Removed ${pair} kerning override.`;
     });
     $('#studio-kern-clear').addEventListener('click',()=>{
-      const pair=$('#studio-kern-pair').value;delete draft.kerning[pair];lastTTF=null;markSpecimenStale();refreshKerningList();refreshKerningValue();drawPreview();
+      const pair=$('#studio-kern-pair').value;delete draft.kerning[pair];markSpecimenStale();refreshKerningList();refreshKerningValue();drawPreview();
     });
     $('#studio-sample').addEventListener('input',drawPreview);
-    $('#studio-draw').addEventListener('click',()=>{drawMode=!drawMode;drawPoints=[];selection=null;renderEditor();$('#studio-status').textContent=drawMode?'Click three or more positions, then Close path.':'Selection mode: drag anchor points and handles.';});
+    $('#studio-draw').addEventListener('click',()=>{resetViewTools();drawMode=!drawMode;drawPoints=[];selection=null;renderEditor();$('#studio-status').textContent=drawMode&&$('#studio-mirror').checked?'Draw one half. Start and finish on the centerline to join both sides.':drawMode?'Click three or more positions, then Close path.':'Selection mode: drag anchor points and handles.';});
     $('#studio-finish').addEventListener('click',finishDrawing);
     $('#studio-ellipse').addEventListener('click',()=>{
-      edit(g=>{
+      if(!edit(g=>{
         const inner=g.length>0;
         const contour=VectorFont.ellipse(380,465,inner?118:212,inner?176:303)[0];
         g.push(inner?VectorFont.reverse([contour],0)[0]:contour);
-      });
+      }))return;
       selection={ci:current().length-1,ni:0};renderEditor();
     });
     $('#studio-rectangle').addEventListener('click',()=>{
-      edit(g=>{if(g.length>=VectorFont.MAX_CONTOURS)throw new Error('Too many contours.');g.push(...VectorFont.rectangle());});
+      if(!edit(g=>g.push(...VectorFont.rectangle())))return;
       selection={ci:current().length-1,ni:0};renderEditor();
     });
     for(const [id,axis] of [['#studio-flip-x','x'],['#studio-flip-y','y']]){
       $(id).addEventListener('click',()=>{
         if(!selection)return;
         const ci=selection.ci;
-        edit(g=>{const updated=VectorFont.flip(g,axis,ci);g.splice(0,g.length,...updated);});
+        if(!edit(g=>{const updated=VectorFont.flip(g,axis,ci);g.splice(0,g.length,...updated);}))return;
         selection={ci,ni:0};renderEditor();
       });
     }
     $('#studio-copy-glyph').addEventListener('click',()=>{
       const from=$('#studio-copy-from').value;
       if(!PixelFont.isSupportedChar(from))return;
-      edit(g=>g.splice(0,g.length,...VectorFont.copy(glyphFor(from))));
+      if(!edit(g=>g.splice(0,g.length,...VectorFont.copy(glyphFor(from)))))return;
       selection=null;renderEditor();$('#studio-status').textContent=`Copied outlines from ${from} into ${currentChar}.`;
     });
     $('#studio-import-svg').addEventListener('click',()=>$('#studio-svg-file').click());
@@ -3241,26 +3921,32 @@
       try{
         if(file.size>256*1024)throw new Error('SVG files must be 256 KB or smaller.');
         if(!/\.svg$/i.test(file.name))throw new Error('Select an SVG file.');
+        const destination={draft,style:activeStyle,key:key(),outline:JSON.stringify(current())};
         const source=await file.text();
+        if(!dialog.open||draft!==destination.draft||activeStyle!==destination.style||key()!==destination.key||JSON.stringify(current())!==destination.outline||busy())
+          throw new Error('The selection changed while reading the file. Choose the SVG again for the intended letter.');
         if(/<!DOCTYPE|<!ENTITY/i.test(source))throw new Error('SVG documents with DTDs or entities are not supported.');
         const doc=new DOMParser().parseFromString(source,'image/svg+xml');
         if(doc.querySelector('parsererror'))throw new Error('The SVG document could not be parsed.');
         const glyph=SvgGlyph.fromDocument(doc);
-        edit(g=>g.splice(0,g.length,...glyph));selection=null;renderEditor();
+        if(!edit(g=>g.splice(0,g.length,...glyph)))return;
+        selection=null;renderEditor();
         $('#studio-status').textContent=`Imported ${glyph.length} editable SVG contour(s) into ${currentChar}.`;
       }catch(error){$('#studio-status').textContent='SVG import: '+error.message;}
       finally{input.value='';}
     });
     board.addEventListener('keydown',e=>{
+      if(paintTool!=='edit'||group.length||canvasAction||e.ctrlKey||e.metaKey||e.altKey)return;
       if((e.key==='Enter'||e.key===' ')&&!drawMode){
         e.preventDefault();const anchor=e.target.closest?.('[data-role="anchor"]');
         if(anchor)selection={ci:Number(anchor.dataset.contour),ni:Number(anchor.dataset.point)};
         else if(!selection&&current()?.[0]?.[0])selection={ci:0,ni:0};
-        renderEditor();$('#studio-anchor-description').textContent=selection?`Selected anchor ${selection.ni+1} in contour ${selection.ci+1}. Arrow keys move it.`:'No anchors available to select.';return;
+        renderEditor();board.focus({preventScroll:true});$('#studio-anchor-description').textContent=selection?`Selected anchor ${selection.ni+1} in contour ${selection.ci+1}. Arrow keys move it.`:'No anchors available to select.';return;
       }
       if(!selection||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
       const amt=e.shiftKey?10:1,dx=e.key==='ArrowLeft'?-amt:e.key==='ArrowRight'?amt:0,dy=e.key==='ArrowUp'?-amt:e.key==='ArrowDown'?amt:0;
       edit(g=>{const p=g[selection.ci][selection.ni];for(let i=0;i<6;i+=2){p[i]+=dx;p[i+1]+=dy;}});
+      board.focus({preventScroll:true});
       e.preventDefault();
     });
     $('#studio-insert').addEventListener('click',()=>{
@@ -3293,20 +3979,18 @@
     $('#studio-corner').addEventListener('click',()=>controlPoint(false));
     $('#studio-clear').addEventListener('click',()=>{edit(g=>g.splice(0,g.length));selection=null;renderEditor();});
     $('#studio-autofill').addEventListener('click',()=>{edit(g=>g.splice(0,g.length,...VectorFont.copy(template(currentChar))));selection=null;renderEditor();});
-    $('#studio-undo').addEventListener('click',()=>{
-      const previous=history.pop();if(!previous)return;
-      if(previous.patches){redoHistory.push(previous);applyPatches(previous.patches,'before');return;}
-      redoHistory.push({key:previous.key,glyph:VectorFont.copy(glyphAt(previous.key))});
-      storeGlyph(previous.key,previous.glyph);focusGlyph(previous.key);
-      lastTTF=null;refreshMetrics();renderEditor();
-    });
-    $('#studio-redo').addEventListener('click',()=>{
-      const next=redoHistory.pop();if(!next)return;
-      if(next.patches){history.push(next);applyPatches(next.patches,'after');return;}
-      history.push({key:next.key,glyph:VectorFont.copy(glyphAt(next.key))});
-      storeGlyph(next.key,next.glyph);focusGlyph(next.key);
-      lastTTF=null;refreshMetrics();renderEditor();
-    });
+    function stepHistory(from,to,backward){
+      if(busy())return;
+      const entry=from.pop();if(!entry)return;
+      if(entry.patches){
+        to.push(entry);applyPatches(entry.patches,backward?'before':'after');
+      }else{
+        to.push(snapshotGlyph(entry.key));restoreGlyph(entry);
+      }
+      announce((backward?'Undid':'Redid')+' edit to '+targetName()+'. '+$('#ink-count').textContent+'.');
+    }
+    $('#studio-undo').addEventListener('click',()=>stepHistory(history,redoHistory,true));
+    $('#studio-redo').addEventListener('click',()=>stepHistory(redoHistory,history,false));
     $('#studio-save').addEventListener('click',saveDesign);
     $('#studio-apply').addEventListener('click',()=>{
       if(!saveDesign())return;

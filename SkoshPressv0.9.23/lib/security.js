@@ -52,6 +52,7 @@ const RESOURCE_TYPES = Object.freeze({
   '/lib/type-workspace.js':'text/javascript; charset=utf-8',
   '/lib/toolbar-customization.js':'text/javascript; charset=utf-8',
   '/lib/glyph-tools.js':'text/javascript; charset=utf-8',
+  '/lib/lettering-ink.js':'text/javascript; charset=utf-8',
   '/lib/outline-operations.js':'text/javascript; charset=utf-8',
   '/lib/font-variations.js':'text/javascript; charset=utf-8',
   '/lib/glyph-components.js':'text/javascript; charset=utf-8',

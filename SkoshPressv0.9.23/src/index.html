@@ -22,6 +22,7 @@
   <script defer src="../lib/type-workspace.js"></script>
   <script defer src="../lib/toolbar-customization.js"></script>
   <script defer src="../lib/glyph-tools.js"></script>
+  <script defer src="../lib/lettering-ink.js"></script>
   <script defer src="../lib/outline-operations.js"></script>
   <script defer src="../lib/font-variations.js"></script>
   <script defer src="../lib/glyph-components.js"></script>
@@ -757,23 +758,99 @@
     </section>
     <div class="studio-workspace">
       <div class="studio-vector-panel">
-        <div class="vector-toolbar" role="toolbar" aria-label="Vector path editing tools">
+        <div class="vector-toolbar ink-tools" role="group" aria-label="Lettering tools">
+          <button type="button" id="studio-edit" aria-controls="point-options" aria-pressed="true">Edit points</button>
+          <button type="button" id="studio-brush" aria-controls="ink-options" aria-pressed="false">Brush</button>
+          <button type="button" id="studio-eraser" aria-describedby="eraser-help" aria-controls="ink-options" aria-pressed="false">Eraser</button>
+          <button type="button" id="studio-sculpt" aria-pressed="false" aria-controls="sculpt-options" aria-describedby="sculpt-keys">Sculpt</button>
+          <span id="ink-count"></span>
+        </div>
+        <div id="mirror-options">
+          <label class="studio-check"><input type="checkbox" id="studio-mirror" aria-describedby="mirror-help"> Mirror left and right</label>
+          <details id="letter-view">
+            <summary title="Zoom, pan and select points"><span id="view-caption">Canvas · 100%</span></summary>
+            <div class="view-settings">
+              <label>Zoom <input id="letter-zoom" type="range" min="100" max="800" step="1" value="100" aria-label="Canvas zoom percentage"></label>
+              <button type="button" id="letter-fit" aria-label="Fit entire letter canvas">Fit</button>
+              <label><input id="letter-pan" aria-describedby="pan-help" type="checkbox"> Pan</label>
+              <label id="lasso-option"><input id="letter-lasso" type="checkbox" aria-describedby="lasso-help"> Lasso</label>
+            </div>
+            <p class="panel-hint" id="letter-view-help">Ctrl or ⌘ + wheel zooms at the pointer. Middle-drag to pan. With canvas focus, use + or − to zoom, 0 to fit and Alt + arrows to pan.</p>
+            <p class="panel-hint" id="lasso-help">Shift-drag around points or Shift-click to toggle one. Ctrl or ⌘ + A selects all points. Drag a selected point or use the arrows to move the group. Escape clears it.</p>
+          </details>
+          <span class="sr-only" id="mirror-help">Reflect brush strokes, drawn paths, erasing and sculpt gestures across the vertical center at X 380. Draw from either side. Both halves share one undo step.</span>
+        </div>
+        <div id="sculpt-options" hidden>
+          <div class="ink-settings">
+            <label>TOOL<select id="sculpt-mode" aria-describedby="sculpt-hint">
+              <option value="grab">Grab</option><option value="push">Push</option>
+              <option value="relax">Relax</option><option value="flatten">Flatten</option>
+              <option value="thicken">Thicken</option><option value="thin">Thin</option>
+              <option value="lattice">Lattice</option>
+              <option value="pinch">Pinch</option><option value="twist">Twist</option><option value="smooth">Smooth</option>
+            </select></label>
+            <label id="sculpt-grid-label" hidden>GRID<select id="sculpt-grid" aria-label="Lattice size"><option value="3">3 × 3</option><option value="4">4 × 4</option><option value="5">5 × 5</option></select></label>
+            <label id="sculpt-radius-label">RADIUS <output id="sculpt-size">190</output><input type="range" id="sculpt-radius" min="40" max="600" step="10" value="190" aria-label="Sculpt radius in font units"></label>
+            <label>STRENGTH <output id="sculpt-power">80%</output><input type="range" id="sculpt-strength" min="5" max="100" step="5" value="80" aria-label="Sculpt strength in percent"></label>
+            <label>SCOPE<select id="sculpt-scope" aria-label="Contours to sculpt"><option value="">All contours</option></select></label>
+          </div>
+          <div class="sculpt-checks">
+            <label class="studio-check"><input type="checkbox" id="sculpt-refine" checked aria-describedby="sculpt-refine-help"> Add points</label>
+            <label class="studio-check"><input type="checkbox" id="sculpt-ghost" checked aria-describedby="sculpt-ghost-help"> Show original</label>
+          </div>
+          <p class="panel-hint" id="sculpt-hint"></p>
+          <span class="sr-only" id="sculpt-refine-help">Subdivide long curves near the brush. Turn off to keep the point count for matching font masters.</span>
+          <span class="sr-only" id="sculpt-ghost-help">Show a dashed outline of the letter before the current gesture.</span>
+          <span class="sr-only" id="lattice-keys">Arrow keys select a grid handle. Press Enter, move with the arrows and press Enter again to apply. Shift moves farther. Escape cancels the adjustment.</span>
+          <span class="sr-only" id="sculpt-keys">Focus the letter canvas. Use arrow keys to position the circle. Press Enter to start, use arrows to reshape, then Enter to apply or Escape to cancel. Shift moves faster. Only editable outlines change.</span>
+        </div>
+        <span class="sr-only" id="anchor-keys">Use the left and right bracket keys to visit anchors across contours. Arrow keys move the selected anchor. Shift moves ten units. Escape clears the selection.</span>
+        <span class="sr-only" id="eraser-help">Erasing retraces the editable outlines and can move other points. Undo glyph restores them. Linked components are unchanged.</span>
+        <span class="sr-only" id="pressure-help">Pressure changes stroke width with a supported pen. Mouse and touch use the selected size.</span>
+        <span class="sr-only" id="pen-help">Calligraphy reveals angle and thickness controls. Thickness adjusts the narrow dimension of the nib.</span>
+        <span class="sr-only" id="pan-help">Zoom in first. Drag to move the canvas without changing the outlines. Escape exits Pan.</span>
+        <span class="sr-only" id="lettering-feedback" role="status" aria-live="polite" aria-atomic="true"></span>
+        <span class="sr-only" id="ink-detail-help">Choose how many editable points are created when tracing a stroke or erasure.</span>
+        <span class="sr-only" id="ink-smooth-help">Higher values reduce small changes in pointer direction while drawing.</span>
+        <div id="ink-options" hidden>
+          <div class="ink-settings">
+            <label>SIZE <output id="ink-width">72</output><input type="range" id="ink-size" min="16" max="180" value="72" step="2" aria-label="Brush size in font units"></label>
+            <label>NIB<select id="ink-nib" aria-controls="ink-calligraphy" aria-describedby="pen-help"><option value="round">Round</option><option value="broad">Broad 35°</option><option value="italic">Italic 60°</option><option value="custom">Calligraphy</option></select></label>
+            <label>SMOOTHING<input type="range" id="ink-smooth" aria-describedby="ink-smooth-help" min="0" max="90" value="40"></label>
+            <label>POINTS<select id="ink-detail" aria-describedby="ink-detail-help"><option value="4">Fewer</option><option value="2.5" selected>Normal</option><option value="1.5">More</option></select></label>
+          </div>
+          <div class="ink-settings" id="ink-calligraphy" hidden>
+            <label>ANGLE <output id="ink-angle-out">35°</output><input type="range" id="ink-angle" min="-90" max="90" value="35" aria-label="Nib angle in degrees"></label>
+            <label>THICKNESS <output id="ink-ratio-out">32%</output><input type="range" id="ink-ratio" min="15" max="100" value="32" aria-label="Nib thickness as a percentage of size"></label>
+          </div>
+          <div class="ink-settings" id="ink-taper">
+            <label>START TAPER <output id="ink-start-out">0%</output><input type="range" id="ink-start" min="0" max="50" value="0" aria-label="Start taper percentage" aria-describedby="taper-help"></label>
+            <label>END TAPER <output id="ink-end-out">0%</output><input type="range" id="ink-end" min="0" max="50" value="0" aria-label="End taper percentage" aria-describedby="taper-help"></label>
+          </div>
+          <span class="sr-only" id="taper-help">Set the portion of the stroke that narrows at this end. Zero keeps the full width. Tapers are applied when you lift the pen.</span>
+          <label class="studio-check"><input type="checkbox" id="ink-pressure" aria-describedby="pressure-help" checked> Use pen pressure</label>
+          <p id="ink-hint" class="panel-hint" role="status"></p>
+        </div>
+        <div id="point-options" class="vector-toolbar" role="toolbar" aria-label="Vector path editing tools">
           <button type="button" id="studio-draw" aria-pressed="false" title="Draw a new contour by clicking three or more points, then Finish" aria-label="Draw new editable glyph contour">✎ Draw path</button>
-          <button type="button" id="studio-finish" disabled title="Finish and close the new contour">Close path</button>
+          <button type="button" id="studio-finish" hidden disabled title="Finish and close the new contour">Close path</button>
           <button type="button" id="studio-ellipse" title="Add an editable ellipse contour">◯ Ellipse</button>
           <button type="button" id="studio-rectangle" title="Add an editable rectangle contour">▢ Rectangle</button>
-          <button type="button" id="studio-flip-x" title="Mirror the selected contour horizontally">⇆ Flip H</button>
-          <button type="button" id="studio-flip-y" title="Mirror the selected contour vertically">⇅ Flip V</button>
           <button type="button" id="studio-import-svg" title="Import SVG path outlines into the selected character">↥ Import SVG</button>
           <input id="studio-svg-file" type="file" accept=".svg,image/svg+xml" hidden aria-label="Choose an SVG outline file to import into the selected glyph">
+        </div>
+        <svg tabindex="0" id="studio-vector-canvas" class="studio-vector-canvas" aria-keyshortcuts="Enter ArrowLeft ArrowRight ArrowUp ArrowDown" aria-describedby="studio-vector-help studio-anchor-description" viewBox="0 0 760 960" preserveAspectRatio="xMidYMid meet" role="group" aria-roledescription="vector outline editor" aria-label="Editable vector glyph: drag circular anchors and Bézier control handles; click path to select a contour"></svg>
+        <div id="anchor-actions" class="vector-toolbar" role="group" aria-label="Selected point and contour" hidden>
+          <button type="button" id="studio-flip-x" title="Mirror the selected contour horizontally">⇆ Flip H</button>
+          <button type="button" id="studio-flip-y" title="Mirror the selected contour vertically">⇅ Flip V</button>
           <label for="studio-split-percent">SPLIT % <input id="studio-split-percent" type="number" min="5" max="95" value="50"></label><button type="button" id="studio-insert" title="Split the selected segment at the chosen percentage" aria-label="Insert glyph anchor point">＋ Point</button>
           <button type="button" id="studio-smooth" title="Make selected anchor smooth">Smooth</button>
           <button type="button" id="studio-corner" title="Make selected anchor a sharp corner">Corner</button>
           <button type="button" id="studio-delete" title="Delete selected anchor or its contour" aria-label="Delete selected glyph anchor point">− Point</button>
           <button type="button" id="studio-reverse" title="Reverse selected contour, useful for holes">↻ Reverse</button>
         </div>
-        <svg tabindex="0" id="studio-vector-canvas" class="studio-vector-canvas" aria-keyshortcuts="Enter ArrowLeft ArrowRight ArrowUp ArrowDown" aria-describedby="studio-vector-help studio-anchor-description" viewBox="0 0 760 960" preserveAspectRatio="xMidYMid meet" role="group" aria-roledescription="vector outline editor" aria-label="Editable vector glyph: drag circular anchors and Bézier control handles; click path to select a contour"></svg>
-<p class="panel-hint" id="studio-vector-help">Drag round anchors or square Bézier handles. Shift-drag mirrors the other handle. Use Shape &amp; Precision Tools for scale, slant, rotate, alignment, and grid snapping. Focus the editor and press Enter to select the first anchor, then use arrow keys to nudge it (Shift = 10 units). Imported SVG outlines replace the current glyph.</p>
+        <p class="panel-hint" id="group-guide" hidden>Drag any highlighted point to move the group. Arrow keys nudge it. Shift-click toggles a point. Escape clears the selection.</p>
+        <p class="panel-hint" id="studio-vector-help">Shift-drag to lasso points. Select an anchor for point and contour tools below. Drag square handles to bend a curve. Shift-drag a handle to mirror it.</p>
         <p id="studio-anchor-description" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Select an anchor in the vector editor, then use arrow keys to reposition it.</p>
         <div class="studio-button-row"><button type="button" id="studio-clear" aria-label="Clear letter outlines of selected glyph">Clear letter</button><button type="button" id="studio-autofill">Trace smooth template</button><button type="button" id="studio-undo" title="Undo last glyph change" aria-label="Undo last glyph change">↶ Undo glyph</button><button type="button" id="studio-redo" title="Redo last glyph change" aria-label="Redo last glyph change">↷ Redo glyph</button></div>
       </div>
