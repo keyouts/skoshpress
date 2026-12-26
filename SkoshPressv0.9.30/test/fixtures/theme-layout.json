@@ -1,0 +1,57 @@
+{
+  "format": "skosh-press-1",
+  "version": 5,
+  "name": "Theme layout test",
+  "paper": {
+    "preset": "a5",
+    "width": 148,
+    "height": 210,
+    "margin": 19,
+    "columns": 1,
+    "gutter": 5
+  },
+  "pages": [
+    {
+      "id": "p1",
+      "frames": [
+        {
+          "id": "f1",
+          "type": "text",
+          "label": "Text",
+          "html": "<p>Sample layout.</p>",
+          "style": {
+            "font": "Georgia, serif",
+            "fontSize": 11,
+            "leading": 1.45
+          },
+          "x": 19,
+          "y": 19,
+          "w": 110,
+          "h": 172
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "frames": [
+        {
+          "id": "f2",
+          "type": "text",
+          "label": "Text",
+          "html": "<p>Second page.</p>",
+          "style": {
+            "font": "Georgia, serif",
+            "fontSize": 11,
+            "leading": 1.45
+          },
+          "x": 19,
+          "y": 19,
+          "w": 110,
+          "h": 172
+        }
+      ]
+    }
+  ],
+  "stories": {},
+  "fonts": []
+}

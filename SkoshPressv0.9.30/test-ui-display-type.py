@@ -1,0 +1,73 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+import re, subprocess
+root=Path(__file__).resolve().parent
+raw=(root/'src/index.html').read_text()
+html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>|<script[^>]*></script>|<link rel="stylesheet"[^>]*>','',raw)
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+    page=browser.new_page(viewport={'width':1530,'height':1000}); page.set_default_timeout(6000)
+    errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
+    page.set_content(html);page.add_style_tag(content=(root/'src/styles.css').read_text());page.add_style_tag(content=(root/'src/interface.css').read_text());page.add_style_tag(content=(root/'src/motion.css').read_text())
+    page.add_script_tag(content='''const c=document.createElement('canvas');c.width=8;c.height=8;const ctx=c.getContext('2d');ctx.fillStyle='#aaa';ctx.fillRect(0,0,8,8);ctx.fillStyle='#123456';ctx.fillRect(0,0,4,8);window.original=c.toDataURL();window.saved=null;window.printed=null;window.styleFile=null;const style={font:'Georgia, serif',fontSize:14,leading:1.2};window.fixture={format:'skosh-press-1',version:5,name:'Typesetting proof',paper:{preset:'a5',width:148,height:210,margin:16},pages:[{id:'p',frames:[{id:'f1',type:'text',label:'First',html:'<p>Office 0123</p><p>Second paragraph</p>',x:10,y:10,w:100,h:25,style,styleId:'style-proof'},{id:'f2',type:'text',label:'Second',html:'<p data-paragraph-style="cs-body">Affinity 4567</p>',x:10,y:45,w:100,h:25,style,styleId:'style-proof'},{id:'im',type:'image',label:'Artwork',x:10,y:90,w:50,h:50,src:original,fit:'cover',alt:'Two gray tones'}]}],stories:{},fonts:[],compositionStyles:[{id:'cs-emphasis',kind:'character',name:'Emphasis',values:{weight:'bold'}},{id:'cs-body',kind:'paragraph',name:'Body',values:{fontSize:12}}],textStyles:[{id:'style-proof',name:'Proof',style}]};window.skoshPressAPI={reportDirty:()=>{},setSpelling:async()=>{},checkRecovery:async()=>null,clearRecovery:async()=>true,snapshotRecovery:async()=>({saved:true}),resetProjectPath:async()=>{},openProject:async()=>({path:'proof.skoshpress',project:JSON.parse(JSON.stringify(saved||fixture))}),saveProject:async doc=>{window.saved=JSON.parse(JSON.stringify(doc));return {path:'proof.skoshpress'}},saveStyleLibrary:async raw=>{window.styleFile=raw;return {saved:true}},openStyleLibrary:async()=>window.styleFile,exportPdf:async html=>{window.printed=html;return {path:'proof.pdf'}}};''')
+    for script in re.findall(r'<script defer src="([^"]+)"></script>',raw):page.add_script_tag(content=(root/'src'/script).resolve().read_text())
+    page.evaluate("skoshPressAPI.importImage=async()=>({src:original,name:'Ink'})")
+    page.locator('#display-open').click()
+    page.wait_for_selector('#display-place:enabled')
+    assert page.locator('#display-text').evaluate('el=>document.activeElement===el')
+    page.locator('#display-text').fill('  ')
+    page.wait_for_selector('#display-place:disabled')
+    page.locator('#display-text').fill('MIDNIGHT')
+    for path in ['straight','arch','bowl','wave','circle','slope','arch']:
+        page.locator(f'input[value="{path}"][name=display-path] + span').click()
+        page.wait_for_selector('#display-place:enabled')
+        assert page.locator('#display-preview').evaluate('el=>el.width>100 && el.height>10')
+    page.locator('.display-custom span').click()
+    page.wait_for_selector('#display-curve')
+    page.locator('#display-cx').fill('35')
+    page.locator('#display-cx').press('Tab')
+    guide=page.locator('#display-guide').bounding_box()
+    page.mouse.move(guide['x']+guide['width']*.365,guide['y']+guide['height']*.08)
+    page.mouse.down()
+    page.mouse.move(guide['x']+guide['width']*.4,guide['y']+guide['height']*.42,steps=4)
+    page.mouse.up()
+    assert 30<int(page.locator('#display-cy').input_value())<50
+    page.locator('#display-image').click()
+    page.wait_for_selector('#display-crop')
+    page.locator('#display-outline').press('ArrowRight')
+    page.wait_for_selector('#display-place:enabled')
+    page.locator('#display-place').click()
+    page.wait_for_selector('#display-edit')
+    page.locator('#save-btn').click()
+    page.wait_for_function('window.saved!==null')
+    frame=page.evaluate('saved.pages[0].frames.at(-1)')
+    assert frame['displayType']['path']=='custom' and frame['alt']=='MIDNIGHT'
+    assert frame['displayType']['texture'].startswith('data:image/jpeg;base64,')
+    assert frame['src'].startswith('data:image/png;base64,')
+    subprocess.run(['node','-e',"const doc=JSON.parse(require('node:fs').readFileSync(0,'utf8')),c=require('./lib/compact-project');require('./lib/projects').validateProject(doc);if(c.decode(JSON.parse(c.encode(doc))).pages[0].frames.at(-1).displayType.text!=='MIDNIGHT')process.exit(1)"],cwd=root,input=page.evaluate('JSON.stringify(saved)'),text=True,check=True)
+    page.locator('#open-btn').click()
+    page.locator('#layers-list [data-frame="'+frame['id']+'"]').click()
+    page.locator('#display-edit').click()
+    page.wait_for_selector('#display-crop')
+    assert page.locator('#display-text').input_value()=='MIDNIGHT'
+    assert page.locator('#display-cy').input_value()==str(frame['displayType']['curve'][3])
+    page.locator('#display-clear').click()
+    page.locator('#display-text').fill('MORNING')
+    page.locator('#display-place').click()
+    assert page.locator('#image-alt').input_value()=='MORNING'
+    page.locator('#ribbon-tab-edit').click()
+    page.locator('#undo-btn').click()
+    page.locator('#ribbon-tab-output').click()
+    page.locator('#pdf-btn').click()
+    page.wait_for_function('window.printed!==null')
+    markup=page.evaluate('printed')
+    assert frame['src'] in markup and frame['displayType']['texture'] not in markup and 'alt="MIDNIGHT"' in markup
+    subprocess.run(['node','-e',"const h=require('node:fs').readFileSync(0,'utf8'),security=require('./lib/security');if(!security.safePrintMarkup(h)||!security.safeStandaloneHtml(h))process.exit(1)"],cwd=root,input=markup,text=True,check=True)
+    proof=browser.new_page()
+    proof.set_content(markup)
+    assert proof.locator('img[alt="MIDNIGHT"]').evaluate('el=>el.complete && el.naturalWidth>0')
+    assert len(proof.pdf(prefer_css_page_size=True,print_background=True))>1000
+    proof.close()
+    assert not errors,errors
+    print('PASS: display type paths, texture, compact save, edit, undo and PDF')
+    browser.close()

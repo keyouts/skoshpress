@@ -1,0 +1,103 @@
+{
+  "format": "skosh-press-1",
+  "version": 5,
+  "name": "Theme story test",
+  "paper": {
+    "preset": "a5",
+    "width": 148,
+    "height": 210,
+    "margin": 19,
+    "columns": 1,
+    "gutter": 5
+  },
+  "pages": [
+    {
+      "id": "p1",
+      "frames": [
+        {
+          "id": "f1",
+          "type": "text",
+          "label": "Text",
+          "html": "<h1>First chapter</h1><p>Example text for the opening letter. This page is used to verify theme rendering.</p>",
+          "style": {
+            "font": "Georgia, serif",
+            "fontSize": 11,
+            "leading": 1.45
+          },
+          "x": 19,
+          "y": 19,
+          "w": 110,
+          "h": 172,
+          "storyId": "s"
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "autoStory": "s",
+      "frames": [
+        {
+          "id": "f2",
+          "type": "text",
+          "label": "Text",
+          "html": "<h1>Second chapter</h1><p>Each chapter begins with a separate heading and body text.</p>",
+          "style": {
+            "font": "Georgia, serif",
+            "fontSize": 11,
+            "leading": 1.45
+          },
+          "x": 19,
+          "y": 19,
+          "w": 110,
+          "h": 172,
+          "storyId": "s"
+        }
+      ]
+    }
+  ],
+  "stories": {
+    "s": {
+      "id": "s",
+      "name": "Theme story",
+      "html": "<h1>First chapter</h1><p>Example text for the opening letter. This page is used to verify theme rendering.</p><h1>Second chapter</h1><p>Each chapter begins with a separate heading and body text.</p>",
+      "style": {
+        "font": "Georgia, serif",
+        "fontSize": 11,
+        "leading": 1.45
+      },
+      "geometry": {
+        "x": 19,
+        "y": 19,
+        "w": 110,
+        "h": 172
+      },
+      "flow": {
+        "widows": 2,
+        "chapterBreaks": true,
+        "wrapImages": false,
+        "bottomNotes": false,
+        "localWrap": false,
+        "contourWrap": false,
+        "opening": {
+          "heading": "classic",
+          "initial": "photo",
+          "lines": 3,
+          "color": "#853249",
+          "space": 1,
+          "images": [
+            [
+              "E",
+              "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPAAAADwCAIAAACxN37FAAACl0lEQVR4nO3SUQkAIBTAwNfFaEaysCUEYRxcgH1s1j6QMd8L4CFDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphiblAkiKB3rNCL9mAAAAAElFTkSuQmCC"
+            ],
+            [
+              "W",
+              "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPAAAADwCAIAAACxN37FAAACl0lEQVR4nO3SUQkAIBTAwNfFaEaysCUEYRxcgH1s1j6QMd8L4CFDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphibF0KQYmhRDk2JoUgxNiqFJMTQphiblAkiKB3rNCL9mAAAAAElFTkSuQmCC"
+            ]
+          ]
+        }
+      },
+      "notes": []
+    }
+  },
+  "fonts": []
+}
